@@ -1,0 +1,44 @@
+appId: com.ethan.agent
+productName: Ethan's Agent
+copyright: Copyright © 2026 Ethan
+asar: true
+compression: normal
+npmRebuild: false
+nodeGypRebuild: false
+directories:
+  buildResources: build
+  output: dist
+files:
+  - out/**/*
+  - package.json
+  - "!node_modules/**/*"
+extraResources:
+  - from: build/icon.png
+    to: icon.png
+  - from: build/icon.ico
+    to: icon.ico
+win:
+  icon: build/icon.ico
+  artifactName: "Ethans-Agent-Setup-${version}-${arch}.${ext}"
+  target:
+    - target: nsis
+      arch:
+        - x64
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: true
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Ethan's Agent
+  uninstallDisplayName: Ethan's Agent ${version}
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
+  installerHeaderIcon: build/icon.ico
+  language: "2052"
+  installerLanguages:
+    - zh_CN
+    - en_US
+  runAfterFinish: true
+  deleteAppDataOnUninstall: false
