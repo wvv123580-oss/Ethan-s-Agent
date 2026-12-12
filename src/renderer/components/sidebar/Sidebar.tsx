@@ -223,11 +223,9 @@ export const Sidebar: React.FC = () => {
             <div className="min-w-0 flex-1 space-y-0.5">
               <div className="flex items-center gap-1.5 min-w-0">
                 {isLive ? (
-                  <span
-                    className="w-1.5 h-1.5 rounded-full lg-pulse-dot shrink-0"
-                    style={{ background: 'var(--lg-blue)' }}
-                    title="正在执行中"
-                  />
+                  <span className="ea-call-beacon" title="正在处理消息">
+                    <span className="ea-call-beacon-core" />
+                  </span>
                 ) : sess.pinned ? (
                   <PushPin
                     size={10}

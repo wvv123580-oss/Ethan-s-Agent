@@ -27,7 +27,17 @@ export function AssistantResponse({ children, active = false }: { children: Reac
       <header className="assistant-response-heading">
         <span className="assistant-response-icon"><Sparkle size={15} weight="fill" aria-hidden="true" /></span>
         <span>助手</span>
-        {active && <span className="assistant-response-state">回复中</span>}
+        {active && (
+          <span className="ea-call-pill" role="status">
+            <span className="ea-call-beacon" aria-hidden="true">
+              <span className="ea-call-beacon-core" />
+            </span>
+            <span className="ea-call-wave" aria-hidden="true">
+              <i /><i /><i />
+            </span>
+            <span>处理中</span>
+          </span>
+        )}
       </header>
       {children}
     </article>
@@ -113,17 +123,30 @@ export const LiveAssistantContent = memo(function LiveAssistantContent({
   return (
     <AssistantResponse active={busy}>
       {groups.length === 0 ? (
-        <LiveTimeline
-          thinking=""
-          thinkingSegments={[]}
-          tools={[]}
-          streaming={busy}
-          waitingFirstToken={busy && stream.firstTokenAt === undefined}
-          startedAt={stream.startedAt}
-          ttftMs={stream.ttftMs}
-          hasAnswerText={false}
-          defaultOpen={false}
-        />
+        <div className="space-y-2.5">
+          {busy && stream.firstTokenAt === undefined && (
+            <div className="ea-call-waiting-card" role="status">
+              <span className="ea-call-beacon" aria-hidden="true">
+                <span className="ea-call-beacon-core" />
+              </span>
+              <span className="ea-call-wave" aria-hidden="true">
+                <i /><i /><i />
+              </span>
+              <span>正在接通模型响应...</span>
+            </div>
+          )}
+          <LiveTimeline
+            thinking=""
+            thinkingSegments={[]}
+            tools={[]}
+            streaming={busy}
+            waitingFirstToken={busy && stream.firstTokenAt === undefined}
+            startedAt={stream.startedAt}
+            ttftMs={stream.ttftMs}
+            hasAnswerText={false}
+            defaultOpen={false}
+          />
+        </div>
       ) : (
         groups.map((group, idx) => {
           const isLast = idx === groups.length - 1

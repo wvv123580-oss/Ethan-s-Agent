@@ -28,6 +28,7 @@ import {
   sanitizeGeneratedTitle
 } from '../agent/title-generator'
 import { createGoogleRpcError, normalizeToGoogleRpcError } from '../errors/google-error'
+import { injectSystemProxyEnv } from '../network/system-proxy'
 import type { ProviderRegistry } from '../providers/registry'
 import type { AppStore } from '../storage/store'
 import {
@@ -338,6 +339,9 @@ export class AntigravityAcpManager {
       for (const [k, v] of Object.entries(cfg.env ?? {})) {
         mergedEnv[k] = v
       }
+      // Propagate active Windows system proxy (e.g. Clash/VPN on 127.0.0.1:7890) so codex-acp / agy
+      // can reach upstream APIs even when global HTTP_PROXY/HTTPS_PROXY env vars are not set.
+      injectSystemProxyEnv(mergedEnv)
 
       const spawnSpec = resolveAcpSpawnSpec(command, args)
       command = spawnSpec.resolvedCommand

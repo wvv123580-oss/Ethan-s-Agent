@@ -930,7 +930,17 @@ export const ChatCanvas: React.FC = () => {
                 </span>
               </button>
               <span className="shrink-0">{ENGINE_LABELS[activeSession.engineType]}</span>
-              {isBusy && <span role="status" className="shrink-0" style={{ color: 'var(--lg-blue)' }}>执行中</span>}
+              {isBusy && (
+                <span role="status" className="ea-call-pill shrink-0">
+                  <span className="ea-call-beacon" aria-hidden="true">
+                    <span className="ea-call-beacon-core" />
+                  </span>
+                  <span className="ea-call-wave" aria-hidden="true">
+                    <i /><i /><i />
+                  </span>
+                  <span>{agentStatus === 'executing_tools' ? '执行工具' : '响应中'}</span>
+                </span>
+              )}
             </div>
           </div>
         </div>

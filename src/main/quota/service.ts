@@ -255,6 +255,22 @@ function addRecordToWindow(win: AntigravityPoolWindow, rec: UsageRecord): void {
   }
 }
 
+async function getRuntimeFetch(): Promise<typeof fetch> {
+  // Prefer Electron's Chromium network stack (electron.net.fetch) in the desktop app
+  // so Windows system proxies / PAC scripts / VPNs work automatically for quota & balance APIs.
+  if (process.versions?.electron) {
+    try {
+      const electron = await import('electron')
+      if (electron.net && typeof electron.net.fetch === 'function') {
+        return electron.net.fetch.bind(electron.net) as unknown as typeof fetch
+      }
+    } catch {
+      // Fallback to global fetch outside Electron runtime
+    }
+  }
+  return fetch
+}
+
 async function fetchJsonWithTimeout(
   url: string,
   headers: Record<string, string>,
@@ -263,7 +279,8 @@ async function fetchJsonWithTimeout(
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
   try {
-    const res = await fetch(url, {
+    const runtimeFetch = await getRuntimeFetch()
+    const res = await runtimeFetch(url, {
       method: 'GET',
       headers,
       signal: controller.signal
@@ -336,7 +353,8 @@ export class QuotaService {
 
       const headers: Record<string, string> = {
         Authorization: `Bearer ${auth.accessToken}`,
-        Accept: 'application/json'
+        Accept: 'application/json',
+        'User-Agent': 'codex-cli'
       }
       if (auth.accountId) {
         headers['ChatGPT-Account-Id'] = auth.accountId

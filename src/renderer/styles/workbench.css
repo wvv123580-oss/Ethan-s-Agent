@@ -291,3 +291,108 @@ button:focus-visible { outline:2px solid var(--work-accent); outline-offset:2px;
 .spatial-nav-pill:active {
   transform: scale(0.92);
 }
+
+/* Signature Incoming-Call Motion System (60fps transform + opacity only) */
+@keyframes ea-call-ripple {
+  0% { transform: scale(0.85); opacity: 0.65; }
+  70% { transform: scale(2.45); opacity: 0; }
+  100% { transform: scale(2.45); opacity: 0; }
+}
+@keyframes ea-wave-bar {
+  0%, 100% { transform: scaleY(0.35); opacity: 0.55; }
+  50% { transform: scaleY(1); opacity: 1; }
+}
+@keyframes ea-msg-send-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes ea-error-shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-3px); }
+  55% { transform: translateX(3px); }
+  80% { transform: translateX(-1.5px); }
+}
+@keyframes ea-idle-breathe {
+  0%, 100% { transform: scale(1); opacity: 0.92; }
+  50% { transform: scale(1.03); opacity: 1; }
+}
+.ea-call-beacon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+}
+.ea-call-beacon::before,
+.ea-call-beacon::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: var(--work-accent);
+  animation: ea-call-ripple 1.8s var(--work-ease) infinite;
+  pointer-events: none;
+}
+.ea-call-beacon::after {
+  animation-delay: 0.6s;
+}
+.ea-call-beacon-core {
+  position: relative;
+  z-index: 1;
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--work-accent);
+}
+.ea-call-wave {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 11px;
+}
+.ea-call-wave i {
+  display: block;
+  width: 2px;
+  height: 100%;
+  border-radius: 9999px;
+  background: var(--work-accent);
+  transform-origin: center;
+  animation: ea-wave-bar 0.95s ease-in-out infinite;
+}
+.ea-call-wave i:nth-child(2) { animation-delay: 0.18s; }
+.ea-call-wave i:nth-child(3) { animation-delay: 0.36s; }
+.ea-call-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  background: var(--work-accent-soft);
+  color: var(--work-accent);
+  font-size: 11px;
+  font-weight: 500;
+  animation: work-tab-pop 180ms var(--work-ease) both;
+}
+.ea-call-waiting-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--work-line);
+  background: var(--work-panel);
+  color: var(--work-muted);
+  font-size: 12px;
+  animation: work-tab-pop 200ms var(--work-ease) both;
+}
+.conversation-user-note {
+  animation: ea-msg-send-in 210ms var(--work-ease) both;
+}
+.ea-error-shake {
+  animation: ea-error-shake 280ms var(--work-ease) both;
+}
+.ea-idle-breathe {
+  animation: ea-idle-breathe 3.8s ease-in-out infinite;
+}

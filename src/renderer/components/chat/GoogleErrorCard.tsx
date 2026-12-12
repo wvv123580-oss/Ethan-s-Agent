@@ -43,10 +43,11 @@ export const GoogleErrorCard: React.FC<GoogleErrorCardProps> = ({
 
   return (
     <div
-      className={`lg-toast-enter rounded-xl border overflow-hidden text-xs bg-white ${
+      className={`ea-error-shake lg-toast-enter rounded-xl border overflow-hidden text-xs ${
         compact ? 'p-3' : 'p-3.5'
       }`}
       style={{
+        background: 'var(--lg-content-surface)',
         borderColor: '#FECACA',
         borderLeftWidth: '3px',
         borderLeftColor: '#DC2626'
