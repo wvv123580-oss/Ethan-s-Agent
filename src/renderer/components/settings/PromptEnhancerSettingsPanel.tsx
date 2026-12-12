@@ -85,25 +85,28 @@ export const PromptEnhancerSettingsPanel: React.FC<PromptEnhancerSettingsPanelPr
   }
 
   return (
-    <div className="max-w-3xl space-y-4 text-xs">
-      <div>
-        <h2 className="text-sm font-semibold" style={{ color: 'var(--lg-text-primary)' }}>
+    <div className="max-w-2xl space-y-5 text-xs">
+      <div className="space-y-1.5">
+        <h2
+          className="text-base font-semibold"
+          style={{ color: 'var(--lg-text-primary)', marginBottom: 0 }}
+        >
           提示词优化（推荐接入 DeepSeek）
         </h2>
-        <p className="mt-1" style={{ color: 'var(--lg-text-muted)' }}>
+        <p className="leading-relaxed" style={{ color: 'var(--lg-text-muted)' }}>
           点击输入框右下角魔法棒时，独立调用你配置的高性价比快速模型润色提示词；即使当前会话在 Google 反重力 / Codex ACP 模式下同样可用。
         </p>
       </div>
 
       {/* Live Ready Status Banner */}
       <div
-        className="rounded-xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+        className="rounded-xl border px-4 py-3.5 flex flex-wrap items-center justify-between gap-3"
         style={{
           background: effectiveStatus.ready ? 'var(--lg-blue-soft)' : 'var(--lg-content-subtle)',
           borderColor: effectiveStatus.ready ? 'var(--lg-border-blue)' : 'var(--lg-border-hairline)'
         }}
       >
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center gap-2.5 min-w-0">
           {effectiveStatus.ready ? (
             <CheckCircle size={15} weight="fill" style={{ color: 'var(--lg-blue)' }} className="shrink-0" />
           ) : (
@@ -116,7 +119,7 @@ export const PromptEnhancerSettingsPanel: React.FC<PromptEnhancerSettingsPanelPr
         <button
           type="button"
           onClick={onConfigureDeepSeek}
-          className="ea-focus lg-blue-btn h-7 px-3 rounded-lg text-xs font-medium cursor-pointer shrink-0"
+          className="ea-focus lg-blue-btn h-8 px-3.5 rounded-lg text-xs font-medium cursor-pointer shrink-0"
         >
           配置 DeepSeek API Key
         </button>
@@ -124,18 +127,18 @@ export const PromptEnhancerSettingsPanel: React.FC<PromptEnhancerSettingsPanelPr
 
       {/* Model & Provider Selection */}
       <div
-        className="rounded-xl border p-4 space-y-4"
+        className="rounded-xl border p-5 space-y-4"
         style={{
           background: 'var(--lg-content-surface)',
           borderColor: 'var(--lg-border-hairline)'
         }}
       >
-        <div className="font-semibold" style={{ color: 'var(--lg-text-primary)' }}>
+        <div className="font-semibold text-[13px]" style={{ color: 'var(--lg-text-primary)' }}>
           模型与服务商
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div className="space-y-1">
-            <label className="text-[11px] font-medium" style={{ color: 'var(--lg-text-muted)' }}>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="space-y-1.5">
+            <label className="block text-[11px] font-medium" style={{ color: 'var(--lg-text-muted)' }}>
               优化服务商
             </label>
             <CustomSelect
@@ -158,8 +161,8 @@ export const PromptEnhancerSettingsPanel: React.FC<PromptEnhancerSettingsPanelPr
             />
           </div>
 
-          <div className="space-y-1">
-            <label className="text-[11px] font-medium" style={{ color: 'var(--lg-text-muted)' }}>
+          <div className="space-y-1.5">
+            <label className="block text-[11px] font-medium" style={{ color: 'var(--lg-text-muted)' }}>
               模型 ID（留空则自动使用默认便宜模型）
             </label>
             <input
@@ -172,7 +175,7 @@ export const PromptEnhancerSettingsPanel: React.FC<PromptEnhancerSettingsPanelPr
                 })
               }
               placeholder="如 deepseek-chat / gpt-4o-mini"
-              className="ea-focus w-full h-8 px-2.5 rounded-lg border text-xs outline-none"
+              className="ea-focus w-full h-9 px-3 rounded-lg border text-xs outline-none"
               style={{
                 background: 'var(--lg-content-subtle)',
                 borderColor: 'var(--lg-border-hairline)',
@@ -185,16 +188,16 @@ export const PromptEnhancerSettingsPanel: React.FC<PromptEnhancerSettingsPanelPr
 
       {/* Rewrite Style & Custom Instruction */}
       <div
-        className="rounded-xl border p-4 space-y-3"
+        className="rounded-xl border p-5 space-y-4"
         style={{
           background: 'var(--lg-content-surface)',
           borderColor: 'var(--lg-border-hairline)'
         }}
       >
-        <div className="font-semibold" style={{ color: 'var(--lg-text-primary)' }}>
+        <div className="font-semibold text-[13px]" style={{ color: 'var(--lg-text-primary)' }}>
           改写风格与附加要求
         </div>
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           {(
             [
               { id: 'balanced', title: '均衡结构化', desc: '清晰具体，适合通用提问' },
@@ -208,7 +211,7 @@ export const PromptEnhancerSettingsPanel: React.FC<PromptEnhancerSettingsPanelPr
                 key={item.id}
                 type="button"
                 onClick={() => patchEnhancer({ style: item.id })}
-                className="ea-focus text-left p-2.5 rounded-xl border cursor-pointer transition-colors"
+                className="ea-focus text-left p-3.5 rounded-xl border cursor-pointer transition-colors"
                 style={{
                   background: active ? 'var(--lg-blue-soft)' : 'var(--lg-content-subtle)',
                   borderColor: active ? 'var(--lg-border-blue)' : 'var(--lg-border-hairline)'
@@ -220,7 +223,7 @@ export const PromptEnhancerSettingsPanel: React.FC<PromptEnhancerSettingsPanelPr
                 >
                   {item.title}
                 </div>
-                <div className="text-[11px] mt-0.5" style={{ color: 'var(--lg-text-muted)' }}>
+                <div className="text-[11px] mt-1 leading-snug" style={{ color: 'var(--lg-text-muted)' }}>
                   {item.desc}
                 </div>
               </button>
@@ -228,8 +231,8 @@ export const PromptEnhancerSettingsPanel: React.FC<PromptEnhancerSettingsPanelPr
           })}
         </div>
 
-        <div className="space-y-1">
-          <label className="text-[11px] font-medium" style={{ color: 'var(--lg-text-muted)' }}>
+        <div className="space-y-1.5 pt-1">
+          <label className="block text-[11px] font-medium" style={{ color: 'var(--lg-text-muted)' }}>
             可选自定义追加要求（例如：始终使用中文、不超过 120 字）
           </label>
           <input
@@ -237,7 +240,7 @@ export const PromptEnhancerSettingsPanel: React.FC<PromptEnhancerSettingsPanelPr
             value={cfg?.customInstruction ?? ''}
             onChange={(e) => patchEnhancer({ customInstruction: e.target.value })}
             placeholder="留空则按所选风格自动润色..."
-            className="ea-focus w-full h-8 px-2.5 rounded-lg border text-xs outline-none"
+            className="ea-focus w-full h-9 px-3 rounded-lg border text-xs outline-none"
             style={{
               background: 'var(--lg-content-subtle)',
               borderColor: 'var(--lg-border-hairline)',
@@ -249,22 +252,22 @@ export const PromptEnhancerSettingsPanel: React.FC<PromptEnhancerSettingsPanelPr
 
       {/* Inline Live Test Runner */}
       <div
-        className="rounded-xl border p-4 space-y-3"
+        className="rounded-xl border p-5 space-y-3.5"
         style={{
           background: 'var(--lg-content-surface)',
           borderColor: 'var(--lg-border-hairline)'
         }}
       >
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 font-semibold" style={{ color: 'var(--lg-text-primary)' }}>
-            <MagicWand size={14} style={{ color: 'var(--lg-blue)' }} />
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 font-semibold text-[13px]" style={{ color: 'var(--lg-text-primary)' }}>
+            <MagicWand size={15} style={{ color: 'var(--lg-blue)' }} />
             <span>实时试跑验证</span>
           </div>
           <button
             type="button"
             disabled={testing || !sampleInput.trim()}
             onClick={() => void runLiveTest()}
-            className="ea-focus lg-blue-btn h-7 px-3 rounded-lg text-xs font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+            className="ea-focus lg-blue-btn h-8 px-3.5 rounded-lg text-xs font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
           >
             <Play size={11} weight="fill" />
             <span>{testing ? '优化中...' : '立即测试优化'}</span>
@@ -276,7 +279,7 @@ export const PromptEnhancerSettingsPanel: React.FC<PromptEnhancerSettingsPanelPr
           value={sampleInput}
           onChange={(e) => setSampleInput(e.target.value)}
           placeholder="输入一句大白话测试优化效果..."
-          className="ea-focus w-full p-2.5 rounded-lg border text-xs outline-none resize-none"
+          className="ea-focus w-full p-3 rounded-lg border text-xs leading-relaxed outline-none resize-none"
           style={{
             background: 'var(--lg-content-subtle)',
             borderColor: 'var(--lg-border-hairline)',
@@ -286,7 +289,7 @@ export const PromptEnhancerSettingsPanel: React.FC<PromptEnhancerSettingsPanelPr
 
         {testOutput && (
           <div
-            className="rounded-lg border p-3 space-y-1.5"
+            className="rounded-lg border p-3.5 space-y-2"
             style={{
               background: 'var(--lg-content-subtle)',
               borderColor: 'var(--lg-border-hairline)'

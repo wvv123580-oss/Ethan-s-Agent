@@ -1,6 +1,6 @@
 import { useShallow } from 'zustand/react/shallow'
 import { version as appVersion } from '../../../../package.json'
-import React, { useMemo, useRef, useState } from 'react'
+import React, { startTransition, useMemo, useRef, useState } from 'react'
 import {
   FolderSimple,
   MagnifyingGlass,
@@ -216,7 +216,7 @@ export const Sidebar: React.FC = () => {
           <button
             type="button"
             tabIndex={sidebarOpen ? 0 : -1}
-            onClick={() => void selectSession(sess.id)}
+            onClick={() => startTransition(() => { void selectSession(sess.id) })}
             onDoubleClick={() => startRename(sess)}
             className="ea-focus flex-1 min-w-0 text-left pl-3 pr-2 py-2 flex items-center justify-between gap-2 cursor-pointer"
           >

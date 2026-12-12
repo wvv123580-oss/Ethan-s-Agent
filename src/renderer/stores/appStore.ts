@@ -2,6 +2,7 @@ import { forgetDraft, updateDraft } from './drafts'
 import { create } from 'zustand';
 import type { AcpEngineType, SessionEngineType, ThinkingLevel } from '../../shared/types/acp';
 import type { AgentStatus, AgentStreamEvent, FileChangeRecord, PermissionMode } from '../../shared/types/agent';
+import type { SessionDetail } from '../../shared/types/workspace';
 import type { GoogleRpcError } from '../../shared/types/errors';
 import type { NormalizedMessage } from '../../shared/types/provider';
 import i18n from '../i18n';
@@ -16,6 +17,18 @@ export type { DrawerTab, SettingsTab, LiveToolItem, LiveThinkingSegment, LiveStr
 let selectSessionSeq = 0
 let compactNoticeTimer: ReturnType<typeof setTimeout> | null = null
 let toastNoticeTimer: ReturnType<typeof setTimeout> | null = null
+
+const SESSION_CACHE_MAX = 12
+const sessionDetailCache = new Map<string, SessionDetail>()
+
+function rememberSessionDetail(detail: SessionDetail): void {
+  sessionDetailCache.delete(detail.id)
+  sessionDetailCache.set(detail.id, detail)
+  if (sessionDetailCache.size > SESSION_CACHE_MAX) {
+    const oldest = sessionDetailCache.keys().next().value
+    if (oldest !== undefined) sessionDetailCache.delete(oldest)
+  }
+}
 
 function isCommandToolName(name: string, input?: Record<string, unknown>): boolean {
   if (name === 'run_command') return true
@@ -673,44 +686,91 @@ export const useAppStore = create<AppStoreState>((set, get, store) => {
 
   selectSession: async (sessionId: string) => {
     const reqSeq = ++selectSessionSeq
+    const currentState = get()
+    if (currentState.activeSession) {
+      rememberSessionDetail(currentState.activeSession)
+    }
+
+    const applySessionDetail = (detail: SessionDetail): void => {
+      rememberSessionDetail(detail)
+      const prevTabs = get().openTabIds
+      const nextTabs = prevTabs.includes(sessionId) ? prevTabs : [...prevTabs, sessionId].slice(-8)
+      set((s) => {
+        const targetStatus = s.agentStatusBySession[sessionId] ?? detail.status ?? 'idle'
+        const cachedStream = s.liveStreamsBySession[sessionId] ?? null
+        const alreadyPersisted = cachedStream && !isRunBusy(targetStatus) &&
+          detail.messages.some((message) => message.role === 'assistant' && message.turnId === cachedStream.turnId)
+        const targetStream = alreadyPersisted ? null : cachedStream
+        const targetApproval = s.pendingApprovalsBySession[sessionId] ?? null
+        const targetErr = s.errorsBySession[sessionId] ?? null
+        return {
+          activeWorkspaceId: detail.workspaceId,
+          openTabIds: nextTabs,
+          activeSession: detail,
+          workspaceFiles: s.activeWorkspaceId === detail.workspaceId ? s.workspaceFiles : [],
+          rules: s.activeWorkspaceId === detail.workspaceId ? s.rules : [],
+          skills: s.activeWorkspaceId === detail.workspaceId ? s.skills : [],
+          liveStreamsBySession: alreadyPersisted
+            ? { ...s.liveStreamsBySession, [sessionId]: null }
+            : s.liveStreamsBySession,
+          liveStream: targetStream,
+          agentStatus: targetStatus,
+          pendingApproval: targetApproval,
+          commandLogs: s.commandLogsBySession[sessionId] ?? [],
+          webPreviews: s.webPreviewsBySession[sessionId] ?? [],
+          selectedFilePreviewPath: null,
+          selectedDiffSnapshotId: null,
+          previewTarget: null,
+          settingsOpen: false,
+          primaryView: 'sessions',
+          lastError: targetErr?.message ?? null,
+          lastGoogleError: targetErr?.googleError ?? null
+        }
+      })
+    }
+
+    // Instant 0ms switch when session is in LRU cache; revalidate silently in background
+    const cached = sessionDetailCache.get(sessionId)
+    if (cached) {
+      applySessionDetail(cached)
+      const deferRefresh = (): void => {
+        if (reqSeq === selectSessionSeq) {
+          refreshSessionWorkspace(sessionId, cached.workspaceId)
+        }
+      }
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(deferRefresh)
+      } else {
+        setTimeout(deferRefresh, 0)
+      }
+      void window.api.session.get(sessionId).then((fresh) => {
+        if (!fresh || reqSeq !== selectSessionSeq) return
+        rememberSessionDetail(fresh)
+        const changed =
+          fresh.updatedAt !== cached.updatedAt ||
+          fresh.messages.length !== cached.messages.length ||
+          fresh.changes.length !== cached.changes.length ||
+          fresh.title !== cached.title
+        if (changed) {
+          applySessionDetail(fresh)
+        }
+      })
+      return
+    }
+
+    // Cold session: still yield cleanly after IPC fetch and defer workspace scan off the first paint frame
     const detail = await window.api.session.get(sessionId)
     if (!detail || reqSeq !== selectSessionSeq) return
-    const prevTabs = get().openTabIds
-    const nextTabs = prevTabs.includes(sessionId) ? prevTabs : [...prevTabs, sessionId].slice(-8)
-
-    set((s) => {
-      const targetStatus = s.agentStatusBySession[sessionId] ?? detail.status ?? 'idle'
-      const cachedStream = s.liveStreamsBySession[sessionId] ?? null
-      const alreadyPersisted = cachedStream && !isRunBusy(targetStatus) &&
-        detail.messages.some((message) => message.role === 'assistant' && message.turnId === cachedStream.turnId)
-      const targetStream = alreadyPersisted ? null : cachedStream
-      const targetApproval = s.pendingApprovalsBySession[sessionId] ?? null
-      const targetErr = s.errorsBySession[sessionId] ?? null
-      return {
-        activeWorkspaceId: detail.workspaceId,
-        openTabIds: nextTabs,
-        activeSession: detail,
-        workspaceFiles: s.activeWorkspaceId === detail.workspaceId ? s.workspaceFiles : [],
-        rules: s.activeWorkspaceId === detail.workspaceId ? s.rules : [],
-        skills: s.activeWorkspaceId === detail.workspaceId ? s.skills : [],
-        liveStreamsBySession: alreadyPersisted
-          ? { ...s.liveStreamsBySession, [sessionId]: null }
-          : s.liveStreamsBySession,
-        liveStream: targetStream,
-        agentStatus: targetStatus,
-        pendingApproval: targetApproval,
-        commandLogs: s.commandLogsBySession[sessionId] ?? [],
-        webPreviews: s.webPreviewsBySession[sessionId] ?? [],
-        selectedFilePreviewPath: null,
-        selectedDiffSnapshotId: null,
-        previewTarget: null,
-        settingsOpen: false,
-        primaryView: 'sessions',
-        lastError: targetErr?.message ?? null,
-        lastGoogleError: targetErr?.googleError ?? null
-      }
-    })
-    refreshSessionWorkspace(sessionId, detail.workspaceId)
+    applySessionDetail(detail)
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => {
+        if (reqSeq === selectSessionSeq) {
+          refreshSessionWorkspace(sessionId, detail.workspaceId)
+        }
+      })
+    } else {
+      refreshSessionWorkspace(sessionId, detail.workspaceId)
+    }
   },
 
   closeSessionTab: (sessionId: string) => {
@@ -928,6 +988,7 @@ export const useAppStore = create<AppStoreState>((set, get, store) => {
   deleteSession: async (sessionId: string) => {
     streamQueue.discard(sessionId)
     requestedTurns.delete(sessionId)
+    sessionDetailCache.delete(sessionId)
     forgetDraft(sessionId)
     await window.api.session.delete(sessionId)
     const sessions = await window.api.session.list()

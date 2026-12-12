@@ -109,7 +109,8 @@ button:focus-visible { outline:2px solid var(--work-accent); outline-offset:2px;
 .project-session-row time,.project-session-row > span,.project-empty p { color:var(--work-muted); font-size:12px; }
 .project-session-row:hover { background:var(--work-panel); }
 .project-error { color:var(--lg-danger); padding:12px; }
-.preferences-sheet h2 { margin-bottom:20px; font-size:20px; font-weight:600; }
+.preferences-sheet h2 { margin-bottom:16px; font-size:18px; font-weight:600; line-height:1.35; }
+.preferences-sheet h2:has(+ p) { margin-bottom:6px; }
 /* Docked conversation panes. */
 .session-studio .conversation-sidebar { width:232px; flex:0 0 232px; border-right:1px solid var(--work-line); background:var(--work-panel); overflow:hidden; }
 .session-studio .conversation-sidebar[aria-hidden="true"] { width:0; flex-basis:0; border:0; visibility:hidden; }

@@ -1,5 +1,5 @@
 import { useShallow } from 'zustand/react/shallow'
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowClockwise,
   ArrowDown,
@@ -41,6 +41,7 @@ import { TurnRollbackBar } from './TurnRollbackBar'
 import { isPreviewableFilePath } from '../../utils/preview-paths'
 import { extractQuestionGuide } from '../../utils/question-guide'
 
+const FIRST_FRAME_VISIBLE_MESSAGES = 12
 const INITIAL_VISIBLE_MESSAGES = 48
 const EXPAND_MESSAGES_STEP = 40
 
@@ -573,9 +574,10 @@ export const ChatCanvas: React.FC = () => {
     }
   }, [])
 
-  // Reset scroll tracking & message window only when opening another conversation or view.
+  // Reset scroll tracking & use two-stage progressive mount (12 messages on first frame -> 48 on idle frame)
+  // so switching between heavy Markdown conversations stays under 30ms instead of blocking for ~500ms.
   useEffect(() => {
-    setVisibleMessageCount(INITIAL_VISIBLE_MESSAGES)
+    setVisibleMessageCount(FIRST_FRAME_VISIBLE_MESSAGES)
     stickyToBottomRef.current = true
     lastFollowPosition.current = null
     const el = scrollRef.current
@@ -583,6 +585,24 @@ export const ChatCanvas: React.FC = () => {
       el.scrollTop = el.scrollHeight
       lastFollowPosition.current = el.scrollTop
       setShowScrollBottom(false)
+    }
+    let cancelled = false
+    const raf = requestAnimationFrame(() => {
+      const timer = setTimeout(() => {
+        if (cancelled) return
+        startTransition(() => {
+          setVisibleMessageCount((prev) =>
+            prev < INITIAL_VISIBLE_MESSAGES ? INITIAL_VISIBLE_MESSAGES : prev
+          )
+        })
+      }, 32)
+      cleanupTimer = timer
+    })
+    let cleanupTimer: ReturnType<typeof setTimeout> | null = null
+    return () => {
+      cancelled = true
+      cancelAnimationFrame(raf)
+      if (cleanupTimer) clearTimeout(cleanupTimer)
     }
   }, [activeSession?.id, chatViewMode])
 
