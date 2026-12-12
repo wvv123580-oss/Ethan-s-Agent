@@ -125,8 +125,8 @@
 :root[data-theme="dark"] .hljs-comment { color: #64748B; }
 
 @keyframes ea-jump-flash {
-  0% { box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.55); border-radius: 14px; }
-  100% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0); border-radius: 14px; }
+  0% { box-shadow: 0 0 0 2px var(--lg-blue); border-radius: 14px; }
+  100% { box-shadow: 0 0 0 0 transparent; border-radius: 14px; }
 }
 .ea-jump-highlight {
   animation: ea-jump-flash 1.6s var(--lg-ease-fluid);
@@ -170,10 +170,10 @@ body,
 }
 
 .lg-composer-box:focus-within {
-  border-color: rgba(37, 99, 235, 0.42);
+  border-color: var(--lg-blue);
   box-shadow:
-    0 16px 40px -10px rgba(15, 23, 42, 0.13),
-    0 0 0 3px rgba(37, 99, 235, 0.12);
+    var(--lg-shadow-composer),
+    0 0 0 3px var(--lg-blue-soft);
 }
 
 .chat-workspace {
@@ -349,9 +349,8 @@ body,
 .lg-hero-glow {
   background: radial-gradient(
     ellipse 68% 45% at 50% 0%,
-    rgba(37, 99, 235, 0.08) 0%,
-    rgba(99, 102, 241, 0.03) 48%,
-    transparent 75%
+    var(--lg-blue-soft) 0%,
+    transparent 72%
   );
 }
 
@@ -391,22 +390,24 @@ body,
   box-shadow: 0 6px 18px rgba(17, 17, 17, 0.05);
 }
 
-/* Primary Cobalt Action Button (Prominent Focal Point) */
+/* Primary Accent Action Button (Zero resting blue shadow; crisp tactile hover/focus only) */
 .lg-blue-btn {
   background: var(--lg-ink);
   color: #FFFFFF;
-  box-shadow: 0 4px 12px -2px rgba(37, 99, 235, 0.36);
+  box-shadow: 0 1px 2px rgba(24, 23, 21, 0.10);
   transition:
-    transform 180ms var(--lg-ease-soft),
+    transform 160ms var(--lg-ease-soft),
     background-color 160ms ease,
     box-shadow 180ms ease;
 }
 .lg-blue-btn:hover:not(:disabled) {
   background: var(--lg-ink-hover);
-  box-shadow: none;
+  box-shadow: 0 4px 12px -4px rgba(24, 23, 21, 0.18);
+  transform: translateY(-0.5px);
 }
 .lg-blue-btn:active:not(:disabled) {
-  transform: scale(0.98);
+  transform: scale(0.975);
+  box-shadow: none;
 }
 
 /* Staggered Fluid Entrance */
@@ -549,7 +550,7 @@ body,
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(37, 99, 235, 0.12) 50%,
+    var(--lg-blue-soft) 50%,
     transparent 100%
   );
   transform: translateX(-100%);

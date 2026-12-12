@@ -1,16 +1,39 @@
 import { ipcMain } from 'electron'
-import { IPC_CHANNELS } from '../../../shared/ipc-channels'
+import { IPC_CHANNELS, type PromptEnhanceStreamEvent } from '../../../shared/ipc-channels'
 import type { IpcContext } from '../context'
 
 export function registerPromptHandlers(context: Pick<IpcContext, 'store' | 'providerRegistry'>): void {
   const { store, providerRegistry } = context
+  const activeEnhancers = new Map<string, AbortController>()
 
-  // Prompt Enhancement (AI-assisted when a custom API model is ready, graceful local fallback otherwise)
+  ipcMain.handle(IPC_CHANNELS.CHAT_ENHANCE_PROMPT_CANCEL, (_, requestId: string) => {
+    const ctrl = activeEnhancers.get(requestId)
+    if (ctrl) {
+      ctrl.abort()
+      activeEnhancers.delete(requestId)
+    }
+  })
+
+  // Prompt Enhancement (Streaming AI-assisted when a cheap/custom API model is ready, graceful local fallback otherwise)
   ipcMain.handle(
     IPC_CHANNELS.CHAT_ENHANCE_PROMPT,
-    async (_, draft: string, sessionId?: string) => {
+    async (event, draft: string, sessionId?: string, requestId?: string) => {
+      const emitStream = (payload: PromptEnhanceStreamEvent): void => {
+        if (!requestId) return
+        try {
+          if (!event.sender.isDestroyed()) {
+            event.sender.send(IPC_CHANNELS.CHAT_ENHANCE_PROMPT_STREAM, payload)
+          }
+        } catch {
+          // ignore closed renderer
+        }
+      }
+
       const clean = (draft || '').trim()
-      if (!clean) return { ok: false, text: '', mode: 'local' as const }
+      if (!clean) {
+        if (requestId) emitStream({ requestId, done: true, mode: 'local' })
+        return { ok: false, text: '', mode: 'local' as const }
+      }
 
       const localEnhance = (raw: string): string => {
         const lines = raw
@@ -55,7 +78,9 @@ export function registerPromptHandlers(context: Pick<IpcContext, 'store' | 'prov
           providers.find((p) => isReady(p) && p.models.some((m) => m.enabled))
 
         if (!targetProvider) {
-          return { ok: true, text: localEnhance(clean), mode: 'local' as const }
+          const fallback = localEnhance(clean)
+          emitStream({ requestId: requestId ?? '', delta: fallback, done: true, mode: 'local' })
+          return { ok: true, text: fallback, mode: 'local' as const }
         }
 
         const defaultCheapModel =
@@ -73,7 +98,9 @@ export function registerPromptHandlers(context: Pick<IpcContext, 'store' | 'prov
           defaultCheapModel
 
         if (!modelId) {
-          return { ok: true, text: localEnhance(clean), mode: 'local' as const }
+          const fallback = localEnhance(clean)
+          emitStream({ requestId: requestId ?? '', delta: fallback, done: true, mode: 'local' })
+          return { ok: true, text: fallback, mode: 'local' as const }
         }
 
         const styleInstruction =
@@ -89,7 +116,15 @@ export function registerPromptHandlers(context: Pick<IpcContext, 'store' | 'prov
 
         const { adapter } = providerRegistry.getAdapter(targetProvider.id)
         const controller = new AbortController()
-        const timer = setTimeout(() => controller.abort(), 14_000)
+        if (requestId) {
+          activeEnhancers.set(requestId, controller)
+        }
+        let timedOut = false
+        const timer = setTimeout(() => {
+          timedOut = true
+          controller.abort()
+        }, 20_000)
+        const modelLabel = `${targetProvider.name} · ${modelId}`
         let enhanced = ''
         try {
           await adapter.streamChat(
@@ -116,20 +151,46 @@ export function registerPromptHandlers(context: Pick<IpcContext, 'store' | 'prov
               thinkingLevel: 'off'
             },
             (chunk) => {
-              if (chunk.type === 'text_delta') enhanced += chunk.delta
+              if (chunk.type === 'text_delta' && chunk.delta) {
+                enhanced += chunk.delta
+                emitStream({
+                  requestId: requestId ?? '',
+                  delta: chunk.delta,
+                  mode: 'ai',
+                  modelLabel
+                })
+              }
             },
             controller.signal
           )
+        } catch (err) {
+          if (controller.signal.aborted && !timedOut) {
+            emitStream({ requestId: requestId ?? '', done: true, aborted: true, mode: 'ai', modelLabel })
+            return { ok: false, text: '', mode: 'ai' as const, modelLabel, aborted: true }
+          }
+          throw err
         } finally {
           clearTimeout(timer)
+          if (requestId) activeEnhancers.delete(requestId)
+        }
+
+        if (controller.signal.aborted && !timedOut) {
+          emitStream({ requestId: requestId ?? '', done: true, aborted: true, mode: 'ai', modelLabel })
+          return { ok: false, text: '', mode: 'ai' as const, modelLabel, aborted: true }
         }
 
         const resultText = enhanced.trim()
-        return resultText
-          ? { ok: true, text: resultText, mode: 'ai' as const, modelLabel: `${targetProvider.name} · ${modelId}` }
-          : { ok: true, text: localEnhance(clean), mode: 'local' as const }
+        if (resultText) {
+          emitStream({ requestId: requestId ?? '', done: true, mode: 'ai', modelLabel })
+          return { ok: true, text: resultText, mode: 'ai' as const, modelLabel }
+        }
+        const fallback = localEnhance(clean)
+        emitStream({ requestId: requestId ?? '', delta: fallback, done: true, mode: 'local' })
+        return { ok: true, text: fallback, mode: 'local' as const }
       } catch {
-        return { ok: true, text: localEnhance(clean), mode: 'local' as const }
+        const fallback = localEnhance(clean)
+        emitStream({ requestId: requestId ?? '', delta: fallback, done: true, mode: 'local' })
+        return { ok: true, text: fallback, mode: 'local' as const }
       }
     }
   )

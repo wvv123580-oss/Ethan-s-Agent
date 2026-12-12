@@ -1165,7 +1165,7 @@ export const RightDrawer: React.FC = () => {
                       closeTab(tab.id)
                     }
                   }}
-                  className="group flex items-center gap-1.5 h-7 pl-2 pr-1 rounded-lg border text-[11.5px] max-w-[152px] shrink-0 transition-colors cursor-pointer"
+                  className="drawer-tab-item group flex items-center gap-1.5 h-7 pl-2 pr-1 rounded-lg border text-[11.5px] max-w-[152px] shrink-0 transition-colors cursor-pointer"
                   style={{
                     background: active ? 'var(--lg-content-surface)' : 'transparent',
                     borderColor: active ? 'var(--lg-border-strong)' : 'transparent',

@@ -4,6 +4,7 @@ import { applySlashSelection, slashAtCaret, standaloneSlash } from '../../utils/
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   ArrowUp,
+  ArrowUUpLeft,
   At,
   CaretDown,
   FileText,
@@ -140,6 +141,12 @@ export const Composer: React.FC = () => {
   const [plusMenuOpen, setPlusMenuOpen] = useState(false)
   const [plusMenuMounted, setPlusMenuMounted] = useState(false)
   const [enhancingPrompt, setEnhancingPrompt] = useState(false)
+  const [enhanceUndoByDraft, setEnhanceUndoByDraft] = useState<Record<string, string[]>>({})
+  const activeEnhanceRef = useRef<{
+    requestId: string
+    draftId: string
+    originalText: string
+  } | null>(null)
   const [atPopoverOpen, setAtPopoverOpen] = useState(false)
   const [atPopoverMounted, setAtPopoverMounted] = useState(false)
   const [atMatches, setAtMatches] = useState<string[]>([])
@@ -443,6 +450,7 @@ export const Composer: React.FC = () => {
     }
     if (await sendMessage(payloadText, { files: attachedFiles, images: attachedImages, skills: attachedSkillIds })) {
       clearSubmittedDraft(draftId, submitted)
+      setEnhanceUndoByDraft((prev) => (prev[draftId]?.length ? { ...prev, [draftId]: [] } : prev))
     }
   }
 
@@ -470,32 +478,89 @@ export const Composer: React.FC = () => {
     ? Boolean(acpThoughtOpt && acpThoughtOpt.options.length > 0)
     : apiThinkingSupported
 
+  const enhanceUndoStack = enhanceUndoByDraft[draftId] ?? []
+  const canUndoEnhance = enhanceUndoStack.length > 0 && !enhancingPrompt
+
+  const handleUndoEnhance = (): void => {
+    if (!canUndoEnhance) return
+    const previous = enhanceUndoStack[enhanceUndoStack.length - 1]
+    setEnhanceUndoByDraft((prev) => {
+      const nextStack = (prev[draftId] ?? []).slice(0, -1)
+      return { ...prev, [draftId]: nextStack }
+    })
+    updateDraft(draftId, (d) => ({ ...d, text: previous }))
+    textareaRef.current?.focus()
+    showToast('已撤回提示词优化', 1800)
+  }
+
+  const handleCancelEnhance = (): void => {
+    const active = activeEnhanceRef.current
+    if (!active) return
+    void window.api.chat.cancelEnhancePrompt(active.requestId)
+  }
+
   const handleEnhancePrompt = async (): Promise<void> => {
-    if (enhancingPrompt || isBusy) return
+    if (enhancingPrompt) {
+      handleCancelEnhance()
+      return
+    }
+    if (isBusy) return
     if (!text.trim()) {
       showToast('请先输入提示词内容，再点击润色优化', 2200)
       textareaRef.current?.focus()
       return
     }
+    const targetDraftId = draftId
+    const originalText = text
+    const requestId = `enh_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
+    activeEnhanceRef.current = { requestId, draftId: targetDraftId, originalText }
     setEnhancingPrompt(true)
+
+    let streamedText = ''
+    let receivedAnyDelta = false
+    const unsubscribe = window.api.chat.onEnhancePromptStream?.((ev) => {
+      if (ev.requestId !== requestId) return
+      if (ev.delta) {
+        receivedAnyDelta = true
+        streamedText += ev.delta
+        updateDraft(targetDraftId, (d) => ({ ...d, text: streamedText }))
+      }
+    })
+
     try {
-      const res = await window.api.chat.enhancePrompt(text, activeSession?.id)
-      if (res?.ok && res.text?.trim()) {
-        if (getDraft(draftId).text !== text) return
-        setText(res.text.trim())
+      const res = await window.api.chat.enhancePrompt(originalText, activeSession?.id, requestId)
+      if (res?.aborted) {
+        updateDraft(targetDraftId, (d) => ({ ...d, text: originalText }))
+        showToast('已取消提示词优化并还原原文', 2000)
+        return
+      }
+      const finalText = (res?.text || streamedText).trim()
+      if (res?.ok && finalText) {
+        updateDraft(targetDraftId, (d) => ({ ...d, text: finalText }))
+        setEnhanceUndoByDraft((prev) => {
+          const stack = prev[targetDraftId] ?? []
+          const next = [...stack, originalText].slice(-10)
+          return { ...prev, [targetDraftId]: next }
+        })
         textareaRef.current?.focus()
         showToast(
           res.mode === 'ai'
-            ? `已由 ${res.modelLabel || 'AI 模型'} 优化提示词`
-            : '已按本地模板优化（在设置配置 DeepSeek API 后自动启用 AI 优化）',
-          2600
+            ? `已由 ${res.modelLabel || 'AI 模型'} 优化提示词（可点「撤回优化」还原）`
+            : '已按本地模板优化（配置 DeepSeek API 后自动启用流式 AI 优化）',
+          2800
         )
       } else {
-        showToast('提示词优化未返回新内容，请稍后重试', 2200)
+        if (receivedAnyDelta) updateDraft(targetDraftId, (d) => ({ ...d, text: originalText }))
+        showToast('提示词优化未返回新内容，已保留原文', 2200)
       }
     } catch {
-      showToast('提示词优化失败，请检查模型配置后重试', 2400)
+      updateDraft(targetDraftId, (d) => ({ ...d, text: originalText }))
+      showToast('提示词优化失败，已保留原文', 2400)
     } finally {
+      unsubscribe?.()
+      if (activeEnhanceRef.current?.requestId === requestId) {
+        activeEnhanceRef.current = null
+      }
       setEnhancingPrompt(false)
     }
   }
@@ -1172,7 +1237,10 @@ export const Composer: React.FC = () => {
         )}
 
         {/* Calm Monochrome Composer Box */}
-        <div className="lg-capsule lg-composer-box rounded-2xl p-3 space-y-2.5">
+        <div
+          data-enhancing={enhancingPrompt ? 'true' : undefined}
+          className="lg-capsule lg-composer-box rounded-2xl p-3 space-y-2.5"
+        >
           {(attachedSkillIds.length > 0 || attachedFiles.length > 0 || attachedImages.length > 0) && (
             <div className="flex flex-wrap items-center gap-1.5">
               {attachedSkillIds.map((skillId) => {
@@ -1469,37 +1537,61 @@ export const Composer: React.FC = () => {
                 </button>
               )}
 
-              {/* Action Duo: Enhance, Send/Stop */}
+              {/* Action Duo: Undo Enhance, Streaming Enhance / Cancel */}
               <div className="flex items-center gap-1 shrink-0">
-                {/* Prompt Enhance Magic Wand */}
-                <button
-                  type="button"
-                  disabled={enhancingPrompt || isBusy}
-                  onClick={() => void handleEnhancePrompt()}
-                  className="ea-focus lg-interactive w-7 h-7 rounded-lg flex items-center justify-center cursor-pointer hover:bg-zinc-100 disabled:opacity-35"
-                  style={{
-                    color: enhancingPrompt
-                      ? 'var(--lg-blue)'
-                      : text.trim()
+                {canUndoEnhance && (
+                  <button
+                    type="button"
+                    onClick={handleUndoEnhance}
+                    className="ea-focus lg-interactive lg-chip-enter h-7 px-2 rounded-lg flex items-center gap-1 text-[11px] font-medium cursor-pointer border"
+                    style={{
+                      background: 'var(--lg-content-subtle)',
+                      borderColor: 'var(--lg-border-hairline)',
+                      color: 'var(--lg-text-secondary)'
+                    }}
+                    title="撤回上一次提示词优化，恢复原文本"
+                  >
+                    <ArrowUUpLeft size={12} aria-hidden="true" />
+                    <span>撤回优化</span>
+                  </button>
+                )}
+
+                {enhancingPrompt ? (
+                  <button
+                    type="button"
+                    onClick={handleCancelEnhance}
+                    className="ea-focus lg-interactive lg-chip-enter h-7 px-2 rounded-lg flex items-center gap-1 text-[11px] font-medium cursor-pointer border"
+                    style={{
+                      background: 'var(--lg-blue-soft)',
+                      borderColor: 'var(--lg-border-blue)',
+                      color: 'var(--lg-blue)'
+                    }}
+                    title="点击取消流式优化并还原原文"
+                  >
+                    <Stop size={11} weight="fill" aria-hidden="true" />
+                    <span>取消优化</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => void handleEnhancePrompt()}
+                    className="ea-focus lg-interactive w-7 h-7 rounded-lg flex items-center justify-center cursor-pointer hover:bg-black/5 disabled:opacity-35"
+                    style={{
+                      color: text.trim()
                         ? 'var(--lg-text-primary)'
                         : 'var(--lg-text-muted)'
-                  }}
-                  aria-label="润色提示词"
-                  title={
-                    enhancingPrompt
-                      ? '正在润色提示词...'
-                      : text.trim()
-                        ? '点击润色并结构化当前提示词'
-                        : '输入想法后点击即可一键润色提示词'
-                  }
-                >
-                  <MagicWand
-                    size={15}
-                    className={enhancingPrompt ? 'animate-pulse' : ''}
-                    aria-hidden="true"
-                  />
-                </button>
-
+                    }}
+                    aria-label="润色提示词"
+                    title={
+                      text.trim()
+                        ? '流式润色并结构化当前提示词（支持撤回）'
+                        : '输入想法后点击即可流式润色提示词'
+                    }
+                  >
+                    <MagicWand size={15} aria-hidden="true" />
+                  </button>
+                )}
               </div>
             </div>
             <div className="composer-submit">

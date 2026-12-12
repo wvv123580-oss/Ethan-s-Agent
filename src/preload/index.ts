@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import {
   IPC_CHANNELS,
   type ElectronAPI,
+  type PromptEnhanceStreamEvent,
   type SendMessagePayload,
   type WorkspaceCommandOutputEvent
 } from '../shared/ipc-channels'
@@ -107,8 +108,19 @@ const api: ElectronAPI = {
     approve: (approvalId: string, decision: ApprovalDecision, customPrefix?: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.CHAT_APPROVE, approvalId, decision, customPrefix),
     compact: (sessionId: string) => ipcRenderer.invoke(IPC_CHANNELS.CHAT_COMPACT, sessionId),
-    enhancePrompt: (draft: string, sessionId?: string) =>
-      ipcRenderer.invoke(IPC_CHANNELS.CHAT_ENHANCE_PROMPT, draft, sessionId),
+    enhancePrompt: (draft: string, sessionId?: string, requestId?: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.CHAT_ENHANCE_PROMPT, draft, sessionId, requestId),
+    cancelEnhancePrompt: (requestId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.CHAT_ENHANCE_PROMPT_CANCEL, requestId),
+    onEnhancePromptStream: (listener: (event: PromptEnhanceStreamEvent) => void) => {
+      const handler = (_: Electron.IpcRendererEvent, event: PromptEnhanceStreamEvent): void => {
+        listener(event)
+      }
+      ipcRenderer.on(IPC_CHANNELS.CHAT_ENHANCE_PROMPT_STREAM, handler)
+      return () => {
+        ipcRenderer.removeListener(IPC_CHANNELS.CHAT_ENHANCE_PROMPT_STREAM, handler)
+      }
+    },
     onStreamEvent: (listener: (event: AgentStreamEvent) => void) => {
       const handler = (_: Electron.IpcRendererEvent, event: AgentStreamEvent): void => {
         listener(event)

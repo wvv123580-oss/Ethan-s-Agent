@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react'
-import { CheckCircle, MagicWand, Play, WarningCircle } from '@phosphor-icons/react'
+import React, { useMemo, useRef, useState } from 'react'
+import { CheckCircle, MagicWand, Play, Stop, WarningCircle } from '@phosphor-icons/react'
 import { useShallow } from 'zustand/react/shallow'
 import { useAppStore } from '../../stores/appStore'
 import { CustomSelect } from '../ui/CustomSelect'
@@ -21,11 +21,13 @@ export const PromptEnhancerSettingsPanel: React.FC<PromptEnhancerSettingsPanelPr
 
   const [sampleInput, setSampleInput] = useState('帮我把这个登录页面改好看点，加个深色模式')
   const [testing, setTesting] = useState(false)
+  const testRequestIdRef = useRef<string | null>(null)
   const [testOutput, setTestOutput] = useState<{
     text: string
     mode: 'ai' | 'local'
     modelLabel?: string
-    latencyMs: number
+    latencyMs?: number
+    streaming?: boolean
   } | null>(null)
 
   const cfg = settings?.promptEnhancer
@@ -63,23 +65,58 @@ export const PromptEnhancerSettingsPanel: React.FC<PromptEnhancerSettingsPanelPr
     })
   }
 
+  const cancelLiveTest = (): void => {
+    if (testRequestIdRef.current) {
+      void window.api.chat.cancelEnhancePrompt(testRequestIdRef.current)
+    }
+  }
+
   const runLiveTest = async (): Promise<void> => {
     const clean = sampleInput.trim()
     if (!clean || testing) return
+    const requestId = `test_enh_${Date.now()}`
+    testRequestIdRef.current = requestId
     setTesting(true)
     const started = performance.now()
-    try {
-      const res = await window.api.chat.enhancePrompt(clean)
-      const latencyMs = Math.round(performance.now() - started)
-      if (res?.ok && res.text) {
+    let acc = ''
+    setTestOutput({ text: '', mode: 'ai', streaming: true })
+
+    const unsubscribe = window.api.chat.onEnhancePromptStream?.((ev) => {
+      if (ev.requestId !== requestId) return
+      if (ev.delta) {
+        acc += ev.delta
         setTestOutput({
-          text: res.text,
+          text: acc,
+          mode: ev.mode ?? 'ai',
+          modelLabel: ev.modelLabel,
+          streaming: true
+        })
+      }
+    })
+
+    try {
+      const res = await window.api.chat.enhancePrompt(clean, undefined, requestId)
+      const latencyMs = Math.round(performance.now() - started)
+      if (res?.aborted) {
+        setTestOutput((prev) =>
+          prev?.text
+            ? { ...prev, streaming: false, latencyMs }
+            : null
+        )
+        return
+      }
+      if (res?.ok && (res.text || acc)) {
+        setTestOutput({
+          text: res.text || acc,
           mode: res.mode,
           modelLabel: res.modelLabel,
-          latencyMs
+          latencyMs,
+          streaming: false
         })
       }
     } finally {
+      unsubscribe?.()
+      testRequestIdRef.current = null
       setTesting(false)
     }
   }
@@ -263,15 +300,31 @@ export const PromptEnhancerSettingsPanel: React.FC<PromptEnhancerSettingsPanelPr
             <MagicWand size={15} style={{ color: 'var(--lg-blue)' }} />
             <span>实时试跑验证</span>
           </div>
-          <button
-            type="button"
-            disabled={testing || !sampleInput.trim()}
-            onClick={() => void runLiveTest()}
-            className="ea-focus lg-blue-btn h-8 px-3.5 rounded-lg text-xs font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
-          >
-            <Play size={11} weight="fill" />
-            <span>{testing ? '优化中...' : '立即测试优化'}</span>
-          </button>
+          {testing ? (
+            <button
+              type="button"
+              onClick={cancelLiveTest}
+              className="ea-focus h-8 px-3.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+              style={{
+                background: 'var(--lg-blue-soft)',
+                borderColor: 'var(--lg-border-blue)',
+                color: 'var(--lg-blue)'
+              }}
+            >
+              <Stop size={11} weight="fill" />
+              <span>停止生成</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={!sampleInput.trim()}
+              onClick={() => void runLiveTest()}
+              className="ea-focus lg-blue-btn h-8 px-3.5 rounded-lg text-xs font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+            >
+              <Play size={11} weight="fill" />
+              <span>立即测试优化</span>
+            </button>
+          )}
         </div>
 
         <textarea
@@ -297,14 +350,18 @@ export const PromptEnhancerSettingsPanel: React.FC<PromptEnhancerSettingsPanelPr
           >
             <div className="flex items-center justify-between text-[11px]" style={{ color: 'var(--lg-text-muted)' }}>
               <span>
-                {testOutput.mode === 'ai'
-                  ? `AI 优化 · ${testOutput.modelLabel || '自定义模型'}`
-                  : '本地结构化模板兜底（尚未配置可用 API Key）'}
+                {testOutput.streaming
+                  ? `流式生成中 · ${testOutput.modelLabel || 'AI 模型'}...`
+                  : testOutput.mode === 'ai'
+                    ? `AI 优化 · ${testOutput.modelLabel || '自定义模型'}`
+                    : '本地结构化模板兜底（尚未配置可用 API Key）'}
               </span>
-              <span className="ea-tabular">{testOutput.latencyMs} ms</span>
+              {testOutput.latencyMs !== undefined && (
+                <span className="ea-tabular">{testOutput.latencyMs} ms</span>
+              )}
             </div>
             <div className="whitespace-pre-wrap leading-relaxed select-text" style={{ color: 'var(--lg-text-primary)' }}>
-              {testOutput.text}
+              {testOutput.text || (testOutput.streaming ? '正在连接模型...' : '')}
             </div>
           </div>
         )}

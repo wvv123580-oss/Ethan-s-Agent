@@ -90,6 +90,8 @@ export const IPC_CHANNELS = {
   CHAT_APPROVE: 'chat:approve',
   CHAT_COMPACT: 'chat:compact',
   CHAT_ENHANCE_PROMPT: 'chat:enhancePrompt',
+  CHAT_ENHANCE_PROMPT_CANCEL: 'chat:enhancePromptCancel',
+  CHAT_ENHANCE_PROMPT_STREAM: 'chat:enhancePromptStream',
   CHAT_STREAM_EVENT: 'chat:streamEvent',
 
   PROVIDER_LIST: 'provider:list',
@@ -170,6 +172,16 @@ export interface WorkspaceCommandOutputEvent {
   durationMs?: number
   isError?: boolean
   aborted?: boolean
+}
+
+export interface PromptEnhanceStreamEvent {
+  requestId: string
+  delta?: string
+  done?: boolean
+  aborted?: boolean
+  mode?: 'ai' | 'local'
+  modelLabel?: string
+  error?: string
 }
 
 export interface SendMessagePayload {
@@ -326,8 +338,17 @@ export interface ElectronAPI {
     }>
     enhancePrompt: (
       draft: string,
-      sessionId?: string
-    ) => Promise<{ ok: boolean; text: string; mode: 'ai' | 'local'; modelLabel?: string }>
+      sessionId?: string,
+      requestId?: string
+    ) => Promise<{
+      ok: boolean
+      text: string
+      mode: 'ai' | 'local'
+      modelLabel?: string
+      aborted?: boolean
+    }>
+    cancelEnhancePrompt: (requestId: string) => Promise<void>
+    onEnhancePromptStream: (listener: (event: PromptEnhanceStreamEvent) => void) => () => void
     onStreamEvent: (listener: (event: AgentStreamEvent) => void) => () => void
   }
   provider: {
