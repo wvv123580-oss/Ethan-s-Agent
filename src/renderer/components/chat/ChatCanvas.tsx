@@ -35,6 +35,7 @@ import { Composer } from './Composer'
 import { ExecutionTimeline, type TimelineToolEntry } from './ExecutionTimeline'
 import { GoogleErrorCard } from './GoogleErrorCard'
 import { InlineActionStrip } from './InlineActionStrip'
+import { OnboardingCard } from './OnboardingCard'
 import { QuestionGuideCard } from './QuestionGuideCard'
 import { StreamingMarkdown } from './StreamingMarkdown'
 import { TurnRollbackBar } from './TurnRollbackBar'
@@ -385,6 +386,7 @@ export const ChatCanvas: React.FC = () => {
   const [dismissedGuideMsgId, setDismissedGuideMsgId] = useState<string | null>(null)
   const [visibleMessageCount, setVisibleMessageCount] = useState(INITIAL_VISIBLE_MESSAGES)
   const pendingJumpMessageId = useAppStore((s) => s.pendingJumpMessageId)
+  const scrollToBottomNonce = useAppStore((s) => s.scrollToBottomNonce)
   const clearPendingJumpMessage = useAppStore((s) => s.clearPendingJumpMessage)
   const taskPlan = activeSession?.taskPlan ?? []
   const taskPlanDone = taskPlan.filter((i) => i.status === 'done').length
@@ -643,6 +645,22 @@ export const ChatCanvas: React.FC = () => {
     stickyToBottomRef.current = nearBottom
     setShowScrollBottom(distanceFromBottom > 160)
   }
+
+  // Whenever any message is sent (normal or slash), immediately re-engage bottom lock and scroll to latest.
+  useEffect(() => {
+    if (!scrollToBottomNonce) return
+    stickyToBottomRef.current = true
+    lastFollowPosition.current = null
+    setShowScrollBottom(false)
+    const raf = requestAnimationFrame(() => {
+      const el = scrollRef.current
+      if (!el) return
+      const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      el.scrollTo({ top: el.scrollHeight, behavior: reduced ? 'auto' : 'smooth' })
+      lastFollowPosition.current = el.scrollHeight
+    })
+    return () => cancelAnimationFrame(raf)
+  }, [scrollToBottomNonce])
 
   const scrollToBottom = (): void => {
     const el = scrollRef.current
@@ -1298,6 +1316,9 @@ export const ChatCanvas: React.FC = () => {
                     </div>
                   </div>
                 </div>
+
+                {/* 30-second Onboarding Checklist */}
+                <OnboardingCard />
 
                 {/* 3 Clickable Starter Cards */}
                 <div className="flex flex-wrap gap-2">

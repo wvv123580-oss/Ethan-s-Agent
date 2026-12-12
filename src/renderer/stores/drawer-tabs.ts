@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 
-export type DrawerTabKind = 'newtab' | 'files' | 'terminal' | 'file-preview' | 'web-preview'
+export type DrawerTabKind = 'newtab' | 'files' | 'terminal' | 'diff' | 'file-preview' | 'web-preview'
 
 export interface WorkspaceDrawerTab {
   id: string
@@ -31,6 +31,7 @@ function defaultTitleFor(spec: OpenDrawerTabSpec): string {
   if (spec.kind === 'newtab') return '新建标签页'
   if (spec.kind === 'files') return '文件树'
   if (spec.kind === 'terminal') return '命令终端'
+  if (spec.kind === 'diff') return '改动审阅'
   if (spec.kind === 'file-preview' && spec.filePath) {
     return spec.filePath.split(/[\\/]/).pop() || spec.filePath
   }
@@ -42,7 +43,7 @@ function defaultTitleFor(spec: OpenDrawerTabSpec): string {
 
 function isSameTabTarget(tab: WorkspaceDrawerTab, spec: OpenDrawerTabSpec): boolean {
   if (tab.kind !== spec.kind) return false
-  if (spec.kind === 'files' || spec.kind === 'terminal') return true
+  if (spec.kind === 'files' || spec.kind === 'terminal' || spec.kind === 'diff') return true
   if (spec.kind === 'file-preview') return tab.filePath === spec.filePath
   if (spec.kind === 'web-preview') return tab.url === spec.url
   return false

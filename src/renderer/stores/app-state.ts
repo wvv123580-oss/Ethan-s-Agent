@@ -144,6 +144,7 @@ export interface AppStoreState {
   openSystemTabs: SettingsTab[]
   cmdkOpen: boolean
   pendingJumpMessageId: string | null
+  scrollToBottomNonce: number
   workspaceChangeRevision: number
 
   // Actions
@@ -156,6 +157,7 @@ export interface AppStoreState {
   selectSession: (sessionId: string) => Promise<void>
   jumpToSessionMessage: (sessionId: string, messageId: string) => Promise<void>
   clearPendingJumpMessage: () => void
+  requestScrollToBottom: () => void
   closeSessionTab: (sessionId: string) => void
   createNewSession: (
     engineType?: SessionEngineType,

@@ -42,6 +42,7 @@ export const IPC_CHANNELS = {
   WINDOW_MAXIMIZE_TOGGLE: 'window:maximizeToggle',
   WINDOW_CLOSE: 'window:close',
   WINDOW_IS_MAXIMIZED: 'window:isMaximized',
+  APP_CHECK_UPDATE: 'app:checkUpdate',
 
   WORKSPACE_LIST: 'workspace:list',
   WORKSPACE_PICK_DIR: 'workspace:pickDir',
@@ -218,6 +219,13 @@ export interface ElectronAPI {
     maximizeToggle: () => Promise<boolean>
     close: () => Promise<void>
     isMaximized: () => Promise<boolean>
+    checkUpdate: (force?: boolean) => Promise<{
+      hasUpdate: boolean
+      currentVersion: string
+      latestVersion?: string
+      releaseUrl?: string
+      checkedAt: number
+    }>
   }
   workspace: {
     list: () => Promise<Workspace[]>

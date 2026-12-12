@@ -1,6 +1,6 @@
 {
   "name": "ethans-agent",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "license": "MIT",
   "private": true,
   "description": "Ethan's Agent — 支持 Google 反重力、Codex 和自定义模型的桌面助手",

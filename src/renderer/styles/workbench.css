@@ -265,9 +265,14 @@ button:focus-visible { outline:2px solid var(--work-accent); outline-offset:2px;
   from { opacity: 0; transform: translateY(4px) scale(0.96); }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
-@keyframes work-enhance-glow {
-  0%, 100% { border-color: var(--work-accent); box-shadow: var(--lg-shadow-composer), 0 0 0 2px var(--work-accent-soft); }
-  50% { border-color: var(--work-accent-hover); box-shadow: var(--lg-shadow-composer), 0 0 0 4px var(--work-accent-soft); }
+@property --ea-beam-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+@keyframes work-beam-spin {
+  from { --ea-beam-angle: 0deg; }
+  to { --ea-beam-angle: 360deg; }
 }
 .drawer-tab-item {
   animation: work-tab-pop 180ms var(--work-ease) both;
@@ -276,8 +281,65 @@ button:focus-visible { outline:2px solid var(--work-accent); outline-offset:2px;
 .drawer-tab-item:active {
   transform: scale(0.97);
 }
+.session-studio .lg-composer-box {
+  position: relative;
+}
+.session-studio .lg-composer-box::before,
+.session-studio .lg-composer-box::after {
+  content: "";
+  position: absolute;
+  inset: -1.5px;
+  border-radius: 15.5px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 220ms ease;
+}
+.session-studio .lg-composer-box::before {
+  padding: 2px;
+  background: conic-gradient(
+    from var(--ea-beam-angle),
+    transparent 0deg,
+    transparent 225deg,
+    var(--work-accent) 295deg,
+    #F59E0B 332deg,
+    #FDE68A 350deg,
+    transparent 360deg
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+.session-studio .lg-composer-box::after {
+  inset: -4px;
+  border-radius: 18px;
+  background: conic-gradient(
+    from var(--ea-beam-angle),
+    transparent 0deg,
+    transparent 240deg,
+    var(--work-accent-soft) 310deg,
+    rgba(245, 158, 11, 0.22) 345deg,
+    transparent 360deg
+  );
+  filter: blur(8px);
+  z-index: -1;
+}
 .session-studio .lg-composer-box[data-enhancing="true"] {
-  animation: work-enhance-glow 1.4s ease-in-out infinite;
+  border-color: transparent;
+}
+.session-studio .lg-composer-box[data-enhancing="true"]::before,
+.session-studio .lg-composer-box[data-enhancing="true"]::after {
+  opacity: 1;
+  animation: work-beam-spin 2.2s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .session-studio .lg-composer-box[data-enhancing="true"] {
+    border-color: var(--work-accent);
+  }
+  .session-studio .lg-composer-box[data-enhancing="true"]::before,
+  .session-studio .lg-composer-box[data-enhancing="true"]::after {
+    opacity: 0;
+    animation: none;
+  }
 }
 .preferences-link {
   transition: background-color var(--work-motion-fast) ease, color var(--work-motion-fast) ease, transform 140ms var(--work-ease);

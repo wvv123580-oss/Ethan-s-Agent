@@ -33,7 +33,8 @@ const api: ElectronAPI = {
     minimize: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_MINIMIZE),
     maximizeToggle: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_MAXIMIZE_TOGGLE),
     close: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_CLOSE),
-    isMaximized: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_IS_MAXIMIZED)
+    isMaximized: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_IS_MAXIMIZED),
+    checkUpdate: (force?: boolean) => ipcRenderer.invoke(IPC_CHANNELS.APP_CHECK_UPDATE, force)
   },
   workspace: {
     list: () => ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_LIST),

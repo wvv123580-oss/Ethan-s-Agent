@@ -14,6 +14,7 @@ import {
   FileCode,
   Folder,
   FolderOpen,
+  GitDiff,
   Globe,
   Image as ImageIcon,
   MagnifyingGlass,
@@ -22,6 +23,7 @@ import {
   Stop,
   TerminalWindow,
   Trash,
+  ArrowUUpLeft,
   X
 } from '@phosphor-icons/react'
 import ReactMarkdown from 'react-markdown'
@@ -120,6 +122,7 @@ function tabIconFor(kind: DrawerTabKind, filePath?: string): React.ReactNode {
   if (kind === 'newtab') return <Plus size={12} className="shrink-0" />
   if (kind === 'files') return <FolderOpen size={12} className="shrink-0" />
   if (kind === 'terminal') return <TerminalWindow size={12} className="shrink-0" />
+  if (kind === 'diff') return <GitDiff size={12} className="shrink-0" />
   if (kind === 'web-preview') return <Globe size={12} className="shrink-0" />
   if (filePath && /\.html?$/i.test(filePath)) return <Eye size={12} className="shrink-0" />
   return <FileCode size={12} className="shrink-0" />
@@ -323,6 +326,38 @@ const NewTabPane: React.FC<{
           <div className="text-[11px] mt-0.5 leading-snug" style={{ color: 'var(--lg-text-muted)' }}>
             运行脚本、构建与实时日志
           </div>
+        </button>
+
+        <button
+          type="button"
+          tabIndex={tabIndex}
+          onClick={() => onChoose(tabId, { kind: 'diff', title: '改动审阅' })}
+          className="ea-focus col-span-2 text-left p-3 rounded-xl border cursor-pointer transition-colors hover:border-[var(--lg-border-strong)] flex items-center justify-between gap-3"
+          style={{
+            background: 'var(--lg-content-subtle)',
+            borderColor: 'var(--lg-border-hairline)'
+          }}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <GitDiff size={18} style={{ color: 'var(--lg-blue)' }} className="shrink-0" />
+            <div className="min-w-0">
+              <div className="text-xs font-semibold" style={{ color: 'var(--lg-text-primary)' }}>
+                改动审阅 (Diff)
+              </div>
+              <div className="text-[11px] mt-0.5 truncate" style={{ color: 'var(--lg-text-muted)' }}>
+                查看本会话红绿代码差异，支持单文件一键撤销
+              </div>
+            </div>
+          </div>
+          <span
+            className="text-[11px] px-2 py-0.5 rounded-full font-medium shrink-0 ea-tabular"
+            style={{
+              background: 'var(--lg-blue-soft)',
+              color: 'var(--lg-blue)'
+            }}
+          >
+            {activeChanges.filter((c) => !c.undone).length} 处改动
+          </span>
         </button>
       </div>
 
@@ -957,13 +992,210 @@ const FilePreviewTabPane: React.FC<{
   )
 })
 
+const DiffTabPane: React.FC<{
+  tabIndex: number
+  onOpenFile: (relPath: string) => void
+}> = React.memo(({ tabIndex, onOpenFile }) => {
+  const { changes, undoFileChange, showToast } = useAppStore(
+    useShallow((s) => ({
+      changes: s.activeSession?.changes ?? [],
+      undoFileChange: s.undoFileChange,
+      showToast: s.showToast
+    }))
+  )
+  const sorted = useMemo(() => [...changes].reverse(), [changes])
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const active = sorted.find((c) => c.snapshotId === selectedId) ?? sorted[0] ?? null
+
+  if (sorted.length === 0) {
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center p-6 text-center space-y-2 text-xs">
+        <GitDiff size={24} style={{ color: 'var(--lg-text-muted)' }} />
+        <div className="font-medium" style={{ color: 'var(--lg-text-secondary)' }}>
+          当前对话暂无文件改动记录
+        </div>
+        <div className="text-[11px]" style={{ color: 'var(--lg-text-muted)' }}>
+          当助手创建或修改工作区文件后，这里会自动展示逐行红绿 Diff
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="flex-1 flex flex-col min-h-0">
+      <div
+        className="max-h-44 overflow-y-auto ea-scroll border-b p-2 space-y-1 shrink-0"
+        style={{ borderColor: 'var(--lg-border-hairline)' }}
+      >
+        {sorted.map((c) => {
+          const isSel = active?.snapshotId === c.snapshotId
+          return (
+            <button
+              key={c.snapshotId}
+              type="button"
+              tabIndex={tabIndex}
+              onClick={() => setSelectedId(c.snapshotId)}
+              className="ea-focus w-full text-left px-2.5 py-1.5 rounded-lg flex items-center justify-between gap-2 text-xs cursor-pointer transition-colors"
+              style={{
+                background: isSel ? 'var(--lg-blue-soft)' : 'transparent',
+                color: isSel ? 'var(--lg-blue)' : 'var(--lg-text-primary)',
+                opacity: c.undone ? 0.55 : 1
+              }}
+            >
+              <span className={`truncate ea-mono text-[11px] ${c.undone ? 'line-through' : ''}`}>
+                {c.relativePath}
+              </span>
+              <span className="shrink-0 ea-tabular text-[10.5px] flex items-center gap-1.5">
+                <span style={{ color: 'var(--lg-success)' }}>+{c.additions}</span>
+                <span style={{ color: 'var(--lg-danger)' }}>-{c.deletions}</span>
+              </span>
+            </button>
+          )
+        })}
+      </div>
+
+      {active && (
+        <div className="flex-1 flex flex-col min-h-0">
+          <div
+            className="px-3 py-1.5 border-b flex items-center justify-between gap-2 text-[11px] shrink-0"
+            style={{
+              background: 'var(--lg-content-subtle)',
+              borderColor: 'var(--lg-border-hairline)'
+            }}
+          >
+            <span className="truncate ea-mono" style={{ color: 'var(--lg-text-secondary)' }}>
+              {active.relativePath}
+            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                tabIndex={tabIndex}
+                onClick={() => onOpenFile(active.relativePath)}
+                className="ea-focus h-6 px-2 rounded-md border cursor-pointer"
+                style={{
+                  background: 'var(--lg-content-surface)',
+                  borderColor: 'var(--lg-border-hairline)',
+                  color: 'var(--lg-text-secondary)'
+                }}
+              >
+                预览文件
+              </button>
+              {!active.undone && (
+                <button
+                  type="button"
+                  tabIndex={tabIndex}
+                  onClick={() => {
+                    void undoFileChange(active.snapshotId).then(() => {
+                      showToast(`已撤销 ${active.relativePath} 的改动`, 2000)
+                    })
+                  }}
+                  className="ea-focus h-6 px-2 rounded-md border flex items-center gap-1 cursor-pointer"
+                  style={{
+                    background: 'var(--lg-danger-soft)',
+                    borderColor: 'var(--lg-border-hairline)',
+                    color: 'var(--lg-danger)'
+                  }}
+                >
+                  <ArrowUUpLeft size={11} />
+                  <span>撤销改动</span>
+                </button>
+              )}
+            </div>
+          </div>
+          <pre className="flex-1 overflow-auto ea-scroll m-0 p-3 text-[11px] leading-relaxed ea-mono select-text">
+            {(active.diff || '（无详细文本差异）').split('\n').map((line, i) => {
+              const isAdd = line.startsWith('+') && !line.startsWith('+++')
+              const isDel = line.startsWith('-') && !line.startsWith('---')
+              const isHunk = line.startsWith('@@')
+              return (
+                <div
+                  key={i}
+                  className="px-1.5 -mx-1.5 rounded-xs"
+                  style={{
+                    background: isAdd
+                      ? 'rgba(22, 163, 74, 0.12)'
+                      : isDel
+                        ? 'rgba(220, 38, 38, 0.12)'
+                        : undefined,
+                    color: isAdd
+                      ? 'var(--lg-success)'
+                      : isDel
+                        ? 'var(--lg-danger)'
+                        : isHunk
+                          ? 'var(--lg-blue)'
+                          : 'var(--lg-text-secondary)'
+                  }}
+                >
+                  {line || ' '}
+                </div>
+              )
+            })}
+          </pre>
+        </div>
+      )}
+    </div>
+  )
+})
+
 const WebPreviewTabPane: React.FC<{
   url: string
+  isActive: boolean
   tabIndex: number
-}> = React.memo(({ url, tabIndex }) => {
+}> = React.memo(({ url, isActive, tabIndex }) => {
+  const showToast = useAppStore((s) => s.showToast)
   const [refreshTick, setRefreshTick] = useState(0)
+  const [pickMode, setPickMode] = useState(false)
+  const [pickHtml, setPickHtml] = useState<string | null>(null)
   const isLoopback = /^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?(?:\/|$)/i.test(url)
   const [reader, setReader] = useState<{ loading: boolean; markdown?: string; error?: string }>({ loading: false })
+
+  useEffect(() => {
+    if (!isLoopback || !pickMode) {
+      setPickHtml(null)
+      return
+    }
+    let cancelled = false
+    void fetch(url)
+      .then((r) => r.text())
+      .then((html) => {
+        if (cancelled) return
+        const origin = new URL(url).origin + '/'
+        const baseTag = `<base href="${origin}">`
+        const withBase = /<head[\s>]/i.test(html)
+          ? html.replace(/<head([^>]*)>/i, `<head$1>${baseTag}`)
+          : `${baseTag}${html}`
+        setPickHtml(injectElementPickerScript(withBase, url))
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setPickMode(false)
+          showToast('无法读取本地页面源码，请确认本地开发服务允许访问', 2600)
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [url, isLoopback, pickMode, refreshTick, showToast])
+
+  useEffect(() => {
+    if (!pickMode || !isActive) return
+    const onMessage = (ev: MessageEvent): void => {
+      const data = ev.data as { type?: string; payload?: PickedPreviewElement } | null
+      if (!data || data.type !== 'ea:element-picked' || !data.payload) return
+      const picked = data.payload
+      const sessionId = useAppStore.getState().activeSession?.id
+      setPickMode(false)
+      if (!sessionId) return
+      const promptBlock = formatPickedElementPrompt(picked)
+      updateDraft(sessionId, (d) => ({
+        ...d,
+        text: d.text.trim() ? `${promptBlock}\n${d.text}` : promptBlock
+      }))
+      showToast(`已选中 <${picked.tag}> 元素，直接输入修改要求即可`, 2800)
+    }
+    window.addEventListener('message', onMessage)
+    return () => window.removeEventListener('message', onMessage)
+  }, [pickMode, isActive, showToast])
 
   useEffect(() => {
     if (isLoopback) return
@@ -999,6 +1231,23 @@ const WebPreviewTabPane: React.FC<{
           {url}
         </span>
         <div className="flex items-center gap-1 shrink-0">
+          {isLoopback && (
+            <button
+              type="button"
+              tabIndex={tabIndex}
+              onClick={() => setPickMode((v) => !v)}
+              className="ea-focus h-6 px-2 rounded-md flex items-center gap-1 cursor-pointer border"
+              style={{
+                background: pickMode ? 'var(--lg-blue)' : 'var(--lg-content-surface)',
+                borderColor: pickMode ? 'var(--lg-blue)' : 'var(--lg-border-hairline)',
+                color: pickMode ? '#FFFFFF' : 'var(--lg-text-secondary)'
+              }}
+              title="点击本地开发服页面中的任意元素直接发送到对话修改"
+            >
+              <Crosshair size={11} />
+              <span>{pickMode ? '点选中' : '点选修改'}</span>
+            </button>
+          )}
           <button
             type="button"
             tabIndex={tabIndex}
@@ -1024,9 +1273,10 @@ const WebPreviewTabPane: React.FC<{
 
       {isLoopback ? (
         <iframe
-          key={`${url}-${refreshTick}`}
+          key={`${url}-${refreshTick}-${pickMode ? 'pick' : 'view'}`}
           title={url}
-          src={url}
+          src={pickMode && pickHtml ? undefined : url}
+          srcDoc={pickMode && pickHtml ? pickHtml : undefined}
           sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
           className="flex-1 w-full border-0 bg-white"
         />
@@ -1240,10 +1490,12 @@ export const RightDrawer: React.FC = () => {
                   <FilesTabPane tabIndex={tabIndex} onOpenFile={handleOpenWorkspaceFile} />
                 ) : tab.kind === 'terminal' ? (
                   <TerminalTabPane tabIndex={tabIndex} />
+                ) : tab.kind === 'diff' ? (
+                  <DiffTabPane tabIndex={tabIndex} onOpenFile={handleOpenWorkspaceFile} />
                 ) : tab.kind === 'file-preview' && tab.filePath ? (
                   <FilePreviewTabPane filePath={tab.filePath} isActive={isActive} tabIndex={tabIndex} />
                 ) : tab.kind === 'web-preview' && tab.url ? (
-                  <WebPreviewTabPane url={tab.url} tabIndex={tabIndex} />
+                  <WebPreviewTabPane url={tab.url} isActive={isActive} tabIndex={tabIndex} />
                 ) : (
                   <NewTabPane
                     tabId={tab.id}

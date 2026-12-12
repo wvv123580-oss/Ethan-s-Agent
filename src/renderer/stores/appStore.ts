@@ -120,6 +120,7 @@ export const useAppStore = create<AppStoreState>((set, get, store) => {
   openSystemTabs: [],
   cmdkOpen: false,
   pendingJumpMessageId: null,
+  scrollToBottomNonce: 0,
   workspaceChangeRevision: 0,
 
   bootstrap: async () => {
@@ -1069,7 +1070,10 @@ export const useAppStore = create<AppStoreState>((set, get, store) => {
     }
     const initialStream = createInitialLiveStream(turnId, Date.now())
     requestedTurns.set(active.id, turnId)
-    set((s) => startRun(s, active, initialStream, [...active.messages, optimisticMsg], true))
+    set((s) => ({
+      ...startRun(s, active, initialStream, [...active.messages, optimisticMsg], true),
+      scrollToBottomNonce: s.scrollToBottomNonce + 1
+    }))
     try {
       await window.api.chat.send({
         sessionId: active.id,
@@ -1186,6 +1190,7 @@ export const useAppStore = create<AppStoreState>((set, get, store) => {
   ...createSettingsSlice(set, get, store),
 
   clearPendingJumpMessage: () => set({ pendingJumpMessageId: null }),
+  requestScrollToBottom: () => set((s) => ({ scrollToBottomNonce: s.scrollToBottomNonce + 1 })),
 
   jumpToSessionMessage: async (sessionId: string, messageId: string) => {
     set({

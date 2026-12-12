@@ -418,8 +418,21 @@ export const Composer: React.FC = () => {
     }
   }
 
+  const resetEnhanceUndo = (targetDraftId: string): void => {
+    setEnhanceUndoByDraft((prev) =>
+      prev[targetDraftId]?.length ? { ...prev, [targetDraftId]: [] } : prev
+    )
+  }
+
+  // Clear undo stack automatically if user manually empties the composer while not streaming enhance
+  useEffect(() => {
+    if (!enhancingPrompt && !text.trim() && (enhanceUndoByDraft[draftId]?.length ?? 0) > 0) {
+      resetEnhanceUndo(draftId)
+    }
+  }, [draftId, text, enhancingPrompt, enhanceUndoByDraft])
+
   const handleSend = async (): Promise<void> => {
-    if (isBusy || compacting) return
+    if (isBusy || compacting || enhancingPrompt) return
     if (
       !text.trim() &&
       attachedFiles.length === 0 &&
@@ -430,27 +443,54 @@ export const Composer: React.FC = () => {
     }
     const payloadText = text.trim() || '请按已选择的技能或附件帮我处理'
     const submitted = getDraft(draftId)
+    const submittedUndo = enhanceUndoByDraft[draftId] ?? []
     setAtPopoverOpen(false)
     setSlashPopoverOpen(false)
+
+    // Optimistically clear composer & reset undo so slash commands and normal sends feel instant;
+    // restore if send is rejected before dispatch.
+    clearSubmittedDraft(draftId, submitted)
+    resetEnhanceUndo(draftId)
+
+    const restoreOnReject = (): void => {
+      updateDraft(draftId, (cur) => (cur.text ? cur : submitted))
+      if (submittedUndo.length > 0) {
+        setEnhanceUndoByDraft((prev) => ({ ...prev, [draftId]: submittedUndo }))
+      }
+    }
+
     const standalone = standaloneSlash(payloadText, isAcp ? sessionCommands : LOCAL_COMMANDS, isAcp)
     if (standalone) {
       if (!isAcp) setCompacting(true)
       try {
-        const accepted = await (isAcp ? sendMessage(standalone.remainingText, {files:attachedFiles,images:attachedImages,skills:attachedSkillIds}, standalone.command) : compactContext())
-        if (accepted) {
-          if(isAcp) clearSubmittedDraft(draftId,submitted)
-          else if(standalone.remainingText || attachedFiles.length || attachedImages.length || attachedSkillIds.length) {
-            if(await sendMessage(standalone.remainingText || '请处理所选附件与技能',{files:attachedFiles,images:attachedImages,skills:attachedSkillIds})) clearSubmittedDraft(draftId,submitted)
-          } else clearSubmittedDraft(draftId,submitted)
+        const accepted = await (isAcp
+          ? sendMessage(
+              standalone.remainingText,
+              { files: attachedFiles, images: attachedImages, skills: attachedSkillIds },
+              standalone.command
+            )
+          : compactContext())
+        if (!accepted) {
+          restoreOnReject()
+        } else if (!isAcp && (standalone.remainingText || attachedFiles.length || attachedImages.length || attachedSkillIds.length)) {
+          await sendMessage(standalone.remainingText || '请处理所选附件与技能', {
+            files: attachedFiles,
+            images: attachedImages,
+            skills: attachedSkillIds
+          })
         }
       } finally {
         if (!isAcp) setCompacting(false)
       }
       return
     }
-    if (await sendMessage(payloadText, { files: attachedFiles, images: attachedImages, skills: attachedSkillIds })) {
-      clearSubmittedDraft(draftId, submitted)
-      setEnhanceUndoByDraft((prev) => (prev[draftId]?.length ? { ...prev, [draftId]: [] } : prev))
+    const ok = await sendMessage(payloadText, {
+      files: attachedFiles,
+      images: attachedImages,
+      skills: attachedSkillIds
+    })
+    if (!ok) {
+      restoreOnReject()
     }
   }
 
@@ -1433,8 +1473,18 @@ export const Composer: React.FC = () => {
                 if (sessionCommands.length && !sessionCommands.some(c => c.name.toLowerCase() === 'plan')) {
                   showToast('当前引擎未提供 /plan，请在指令菜单查看可用操作'); return
                 }
-                const submitted=getDraft(draftId)
-                void sendMessage(text.trim(),{files:attachedFiles,images:attachedImages,skills:attachedSkillIds},'/plan').then(accepted=>{if(accepted)clearSubmittedDraft(draftId,submitted)})
+                const submitted = getDraft(draftId)
+                const submittedUndo = enhanceUndoByDraft[draftId] ?? []
+                clearSubmittedDraft(draftId, submitted)
+                resetEnhanceUndo(draftId)
+                void sendMessage(text.trim(), { files: attachedFiles, images: attachedImages, skills: attachedSkillIds }, '/plan').then((accepted) => {
+                  if (!accepted) {
+                    updateDraft(draftId, (cur) => (cur.text ? cur : submitted))
+                    if (submittedUndo.length > 0) {
+                      setEnhanceUndoByDraft((prev) => ({ ...prev, [draftId]: submittedUndo }))
+                    }
+                  }
+                })
               }}>规划</button>}
             </div>
 

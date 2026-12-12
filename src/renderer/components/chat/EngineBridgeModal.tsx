@@ -236,9 +236,35 @@ export const EngineBridgeModal: React.FC<EngineBridgeModalProps> = ({
               </div>
 
               <div className="space-y-1.5">
-                <label className="font-medium block" style={{ color: 'var(--lg-text-secondary)' }}>
-                  自动生成的交接简报（可按需微调）
-                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="font-medium block" style={{ color: 'var(--lg-text-secondary)' }}>
+                    自动生成的交接简报（可按需微调）
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const modified = Array.from(
+                        new Set(
+                          (activeSession?.changes ?? [])
+                            .filter((c) => !c.undone)
+                            .map((c) => c.relativePath)
+                        )
+                      )
+                      const fileList = modified.length > 0 ? modified.map((f) => `- \`${f}\``).join('\n') : '- （请结合工作区近期 git diff 审阅）'
+                      setHandoffPrompt(
+                        `请以独立 Code Reviewer 视角，严格按“高危 Bug / 边界缺陷 / 性能隐患 / 改进建议”逐条审阅以下本次改动的文件，先给结论和具体行号，不要泛泛夸奖：\n\n### 待审阅文件\n${fileList}\n\n### 上下文摘要\n${autoBrief}`
+                      )
+                    }}
+                    className="ea-focus h-6 px-2 rounded-md border text-[11px] font-medium cursor-pointer"
+                    style={{
+                      background: 'var(--lg-blue-soft)',
+                      borderColor: 'var(--lg-border-blue)',
+                      color: 'var(--lg-blue)'
+                    }}
+                  >
+                    一键生成独立 Code Review 简报
+                  </button>
+                </div>
                 <textarea
                   rows={8}
                   value={handoffPrompt || autoBrief}
