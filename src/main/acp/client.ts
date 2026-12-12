@@ -53,6 +53,16 @@ export {
   parseAcpConfigOptions
 }
 
+export const CODEX_NATURAL_STYLE_DIRECTIVE = [
+  '<communication_style>',
+  '请以自然、直接、像资深同事结对协作的语气沟通，保持事实准确与安全边界清晰，同时遵守以下表达规范：',
+  '1. 直接给结论和可执行方案，不要铺垫“作为 AI 助手”“以下仅供参考”“请务必注意风险”等套话与免责声明。',
+  '2. 不必为了显得严谨而把简单问题拆成冗长的八股文模板；能三句话说清的就三句话说清。',
+  '3. 遇到真实限制或未验证项时，用一句具体、平实的话说明边界即可（例如“我只验证了单测，还没在真机上跑过”），不要反复强调或推诿。',
+  '4. 避免机械复述用户刚说过的话，也不要在每次回复结尾强行加“如果你还需要我做……请随时告诉我”。',
+  '</communication_style>'
+].join('\n')
+
 interface JsonRpcRequest {
   jsonrpc: '2.0'
   id: number | string
@@ -1494,6 +1504,12 @@ export class AntigravityAcpManager {
           parts.push({ type: 'text', text: effectiveText.trim() })
         } else {
           if (isNewAcpSession || this.store.getSession(params.sessionId)?.acpSessionNeedsHistory) {
+            if (this.engineType === 'codex-acp') {
+              parts.push({
+                type: 'text',
+                text: CODEX_NATURAL_STYLE_DIRECTIVE
+              })
+            }
             if (this.contextBuilder) {
               const personaSection = this.contextBuilder.buildAgentPersonaSection(session.agentPresetId)
               if (personaSection) {
