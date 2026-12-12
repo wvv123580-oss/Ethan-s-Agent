@@ -33,39 +33,63 @@ export function registerPromptHandlers(context: Pick<IpcContext, 'store' | 'prov
       try {
         const sess = sessionId ? store.getSession(sessionId) : null
         const providers = store.listProviders()
+        const enhancerCfg = store.getSettings().promptEnhancer
+        const isReady = (p: (typeof providers)[number] | undefined): p is (typeof providers)[number] =>
+          Boolean(p && p.enabled && (p.hasApiKey || !p.requiresApiKey))
+
+        // Priority: 1) User-configured prompt enhancer provider -> 2) Configured DeepSeek (cheap & fast default)
+        // -> 3) Active session's custom API provider -> 4) Any ready provider with models
+        const configuredProvider = enhancerCfg?.providerId
+          ? providers.find((p) => p.id === enhancerCfg.providerId)
+          : undefined
+        const deepseekProvider = providers.find((p) => p.id === 'deepseek')
+        const sessionProvider =
+          sess && sess.engineType === 'third-party-api'
+            ? providers.find((p) => p.id === sess.providerId)
+            : undefined
+
         const targetProvider =
-          (sess && sess.engineType === 'third-party-api'
-            ? providers.find(
-                (p) =>
-                  p.id === sess.providerId &&
-                  p.enabled &&
-                  (p.hasApiKey || !p.requiresApiKey) &&
-                  p.models.some((m) => m.enabled)
-              )
-            : undefined) ??
-          providers.find(
-            (p) =>
-              p.enabled &&
-              (p.hasApiKey || !p.requiresApiKey) &&
-              p.models.some((m) => m.enabled)
-          )
+          (isReady(configuredProvider) ? configuredProvider : undefined) ??
+          (isReady(deepseekProvider) ? deepseekProvider : undefined) ??
+          (isReady(sessionProvider) && sessionProvider.models.some((m) => m.enabled) ? sessionProvider : undefined) ??
+          providers.find((p) => isReady(p) && p.models.some((m) => m.enabled))
 
         if (!targetProvider) {
           return { ok: true, text: localEnhance(clean), mode: 'local' as const }
         }
 
+        const defaultCheapModel =
+          targetProvider.id === 'deepseek' ? 'deepseek-chat' : undefined
         const modelId =
+          (enhancerCfg?.providerId === targetProvider.id && enhancerCfg.modelId?.trim()) ||
+          (targetProvider.id === 'deepseek'
+            ? targetProvider.models.find((m) => m.enabled && /chat/i.test(m.id))?.id ||
+              targetProvider.models.find((m) => m.enabled)?.id ||
+              defaultCheapModel
+            : undefined) ||
           (sess?.providerId === targetProvider.id && sess.modelId) ||
           targetProvider.models.find((m) => m.enabled)?.id ||
-          targetProvider.models[0]?.id
+          targetProvider.models[0]?.id ||
+          defaultCheapModel
 
         if (!modelId) {
           return { ok: true, text: localEnhance(clean), mode: 'local' as const }
         }
 
+        const styleInstruction =
+          enhancerCfg?.style === 'coding'
+            ? '偏工程开发视角：明确目标、涉及模块/边界约束、以及可验证的验收标准。'
+            : enhancerCfg?.style === 'concise'
+              ? '偏极简精炼风格：去掉口语和冗余修饰，直接提炼成紧凑清晰的指令。'
+              : '偏均衡结构化风格：改写为清晰、具体、可执行的提问。'
+        const extraRule = enhancerCfg?.customInstruction?.trim()
+          ? `\n附加要求：${enhancerCfg.customInstruction.trim()}`
+          : ''
+        const enhancerSystemPrompt = `你是一位提示词优化专家。请将用户的简短想法改写为更高质量的提问，保留用户的原意与语种，不要回答问题本身，只直接输出优化后的提示词文本（不要加引号或多余前后缀说明）。\n${styleInstruction}${extraRule}`
+
         const { adapter } = providerRegistry.getAdapter(targetProvider.id)
         const controller = new AbortController()
-        const timer = setTimeout(() => controller.abort(), 12_000)
+        const timer = setTimeout(() => controller.abort(), 14_000)
         let enhanced = ''
         try {
           await adapter.streamChat(
@@ -77,8 +101,7 @@ export function registerPromptHandlers(context: Pick<IpcContext, 'store' | 'prov
                 tools: false,
                 promptCache: false
               },
-              systemPrompt:
-                '你是一位提示词优化专家。请将用户的简短想法改写为一条更清晰、具体、结构化的提问，保留用户的原意与语种，不要回答问题本身，只直接输出优化后的提示词文本（不要加引号或多余前后缀说明）。',
+              systemPrompt: enhancerSystemPrompt,
               messages: [
                 {
                   id: 'enhance_user',
@@ -103,7 +126,7 @@ export function registerPromptHandlers(context: Pick<IpcContext, 'store' | 'prov
 
         const resultText = enhanced.trim()
         return resultText
-          ? { ok: true, text: resultText, mode: 'ai' as const }
+          ? { ok: true, text: resultText, mode: 'ai' as const, modelLabel: `${targetProvider.name} · ${modelId}` }
           : { ok: true, text: localEnhance(clean), mode: 'local' as const }
       } catch {
         return { ok: true, text: localEnhance(clean), mode: 'local' as const }

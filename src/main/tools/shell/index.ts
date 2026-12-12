@@ -229,15 +229,21 @@ export class CommandRunner {
               ctx.signal.removeEventListener('abort', onAbort)
               resolve({ output: `启动进程失败: ${err.message}`, isError: true })
             })
-            child.on('close', (code) => {
+            child.on('close', (code, signal) => {
               if (settled) return
               settled = true
               if (timer) clearTimeout(timer)
               ctx.signal.removeEventListener('abort', onAbort)
+              const terminatedBySignal = signal !== null && signal !== undefined
+              const exitCode = typeof code === 'number' ? code : -1
+              const isError = terminatedBySignal || exitCode !== 0
+              const suffix = terminatedBySignal
+                ? `[Terminated by signal: ${signal}]`
+                : `[Exit Code: ${exitCode}]`
               resolve({
-                output: `${output.trimEnd()}\n[Exit Code: ${code ?? 0}]`.trim(),
-                isError: (code ?? 0) !== 0,
-                metadata: { exitCode: code ?? 0 }
+                output: `${output.trimEnd()}\n${suffix}`.trim(),
+                isError,
+                metadata: { exitCode, ...(terminatedBySignal ? { signal } : {}) }
               })
             })
           })

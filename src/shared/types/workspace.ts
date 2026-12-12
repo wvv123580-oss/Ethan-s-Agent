@@ -95,6 +95,13 @@ export interface AgentLoopSettings {
   maxSteps: number // 15 ~ 60, default 35
 }
 
+export interface PromptEnhancerSettings {
+  providerId?: string
+  modelId?: string
+  style?: 'balanced' | 'coding' | 'concise'
+  customInstruction?: string
+}
+
 export interface AppSettings {
   theme?: 'light' | 'dark' | 'system'
   reducedTransparency: boolean
@@ -110,6 +117,7 @@ export interface AppSettings {
   terminal: TerminalSettings
   voice: VoiceSettings
   agentLoop?: AgentLoopSettings
+  promptEnhancer?: PromptEnhancerSettings
 }
 
 export interface WorkspaceFileEntry {

@@ -22,6 +22,8 @@ export interface TurnTelemetrySnapshot {
  */
 export class TurnLoopTracker {
   private callCounts = new Map<string, number>()
+  private lastSig = ''
+  private consecutiveSameSig = 0
   totalCalls = 0
   totalFailures = 0
   consecutiveFailures = 0
@@ -36,6 +38,12 @@ export class TurnLoopTracker {
     const sig = `${toolName}::${JSON.stringify(input ?? {})}`
     const nextCount = (this.callCounts.get(sig) ?? 0) + 1
     this.callCounts.set(sig, nextCount)
+    if (sig === this.lastSig) {
+      this.consecutiveSameSig++
+    } else {
+      this.lastSig = sig
+      this.consecutiveSameSig = 1
+    }
     if (nextCount > this.maxSameCallRepeats) this.maxSameCallRepeats = nextCount
 
     if (isError) {
@@ -48,8 +56,11 @@ export class TurnLoopTracker {
       this.consecutiveFailures = 0
     }
 
-    if (nextCount >= 3) {
-      return { suspectedLoop: true, reason: `工具 ${toolName} 以相同参数连续调用 ${nextCount} 次` }
+    if (this.consecutiveSameSig >= 3) {
+      return { suspectedLoop: true, reason: `工具 ${toolName} 以相同参数连续调用 ${this.consecutiveSameSig} 次` }
+    }
+    if (nextCount >= 4) {
+      return { suspectedLoop: true, reason: `工具 ${toolName} 本轮以相同参数累计重复调用 ${nextCount} 次` }
     }
     if (this.consecutiveFailures >= 4) {
       return { suspectedLoop: true, reason: `连续 ${this.consecutiveFailures} 次工具调用失败` }
@@ -92,6 +103,16 @@ export class TurnTelemetryStore {
       return Array.isArray(parsed) ? (parsed as TurnTelemetrySnapshot[]) : []
     } catch {
       return []
+    }
+  }
+
+  purgeSession(sessionId: string): void {
+    try {
+      const safeId = sessionId.replace(/[^a-zA-Z0-9_-]/g, '_')
+      const file = path.join(this.dir, `${safeId}.json`)
+      if (fs.existsSync(file)) fs.unlinkSync(file)
+    } catch {
+      // non-fatal
     }
   }
 }

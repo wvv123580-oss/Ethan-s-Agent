@@ -1,6 +1,6 @@
 {
   "name": "ethans-agent",
-  "version": "1.8.1",
+  "version": "2.1.0",
   "license": "MIT",
   "private": true,
   "description": "Ethan's Agent — 支持 Google 反重力、Codex 和自定义模型的桌面助手",
@@ -11,6 +11,7 @@
     "build": "electron-vite build",
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
+    "test": "vitest run",
     "dist:nsis": "electron-vite build && electron-builder --win nsis",
     "dist:win": "electron-vite build && electron-builder --win"
   },
@@ -51,6 +52,7 @@
     "electron-builder": "^25.1.8",
     "electron-vite": "^3.1.0",
     "typescript": "^5.8.2",
-    "vite": "^6.2.2"
+    "vite": "^6.2.2",
+    "vitest": "^3.0.9"
   }
 }

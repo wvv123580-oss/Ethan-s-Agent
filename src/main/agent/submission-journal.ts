@@ -23,6 +23,8 @@ export function submissionSignature(p: SendMessagePayload) {
 /** A durable stage boundary: interrupted commands are never automatically replayed. */
 export class SubmissionJournal {
   private records: SubmissionRecord[] = []
+  private recoveryRestricted = false
+  private restrictionReason = ''
 
   constructor(private file: string) {
     if (fs.existsSync(file)) {
@@ -38,14 +40,41 @@ export class SubmissionJournal {
           }
         }
       } catch {
-        // Isolate corrupt journal instead of blocking app startup
+        // Isolate corrupt journal so app still boots, while explicitly flagging restricted replay state
+        const quarantinePath = `${file}.invalid.${Date.now()}`
         try {
-          fs.renameSync(file, `${file}.invalid.${Date.now()}`)
+          fs.renameSync(file, quarantinePath)
         } catch {
           // ignore quarantine rename error
         }
         this.records = []
+        this.recoveryRestricted = true
+        this.restrictionReason = '发送日志损坏已安全隔离，历史防重放记录已进入受限状态；重发敏感指令前请先核对对话历史。'
       }
+    }
+  }
+
+  isRecoveryRestricted(): boolean {
+    return this.recoveryRestricted
+  }
+
+  getRestrictionReason(): string {
+    return this.restrictionReason
+  }
+
+  acknowledgeRestriction(): void {
+    this.recoveryRestricted = false
+    this.restrictionReason = ''
+  }
+
+  purgeSession(sessionId: string): void {
+    const next = this.records.filter((r) => r.payload.sessionId !== sessionId)
+    if (next.length === this.records.length) return
+    try {
+      atomicWriteFileSync(this.file, JSON.stringify(next))
+      this.records = next
+    } catch {
+      // non-fatal during cleanup
     }
   }
 

@@ -6,7 +6,7 @@ import type { PermissionMode } from '../../../shared/types/agent'
 import { normalizeToGoogleRpcError } from '../../errors/google-error'
 import type { IpcContext } from '../context'
 
-export function registerSessionHandlers(context: Pick<IpcContext, 'getMainWindow' | 'store' | 'agentLoop' | 'acpManager' | 'codexAcpManager' | 'developmentService' | 'browserService'>): void {
+export function registerSessionHandlers(context: Pick<IpcContext, 'getMainWindow' | 'store' | 'agentLoop' | 'acpManager' | 'codexAcpManager' | 'developmentService' | 'workflowService' | 'browserService'>): void {
   const { getMainWindow, store, agentLoop, acpManager, codexAcpManager } = context
 
   // Sessions
@@ -77,12 +77,15 @@ export function registerSessionHandlers(context: Pick<IpcContext, 'getMainWindow
       }
     }
   )
-  ipcMain.handle(IPC_CHANNELS.SESSION_DELETE, (_, sessionId: string) => {
+  ipcMain.handle(IPC_CHANNELS.SESSION_DELETE, async (_, sessionId: string) => {
     context.developmentService?.cancelSession(sessionId)
-      context.browserService?.close(sessionId)
+    context.browserService?.close(sessionId)
     agentLoop.abortSession(sessionId)
     acpManager.abortSession(sessionId)
     codexAcpManager?.abortSession(sessionId)
+    agentLoop.purgeSessionState(sessionId)
+    await context.workflowService?.purgeSession(sessionId).catch(() => {})
+    await context.developmentService?.purgeSession(sessionId).catch(() => {})
     store.deleteSession(sessionId)
   })
   ipcMain.handle(

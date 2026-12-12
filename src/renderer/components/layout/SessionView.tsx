@@ -1,8 +1,9 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
-import { FolderOpen, SidebarSimple, X } from '@phosphor-icons/react'
+import { ArrowsLeftRight, FolderOpen, SidebarSimple, X } from '@phosphor-icons/react'
 import { useShallow } from 'zustand/react/shallow'
 import { useAppStore } from '../../stores/appStore'
 import { ChatCanvas } from '../chat/ChatCanvas'
+import { EngineBridgeModal } from '../chat/EngineBridgeModal'
 import { Sidebar } from '../sidebar/Sidebar'
 
 const LazyRightDrawer = lazy(() =>
@@ -25,6 +26,7 @@ export function SessionView() {
     setDrawerOpen: state.setDrawerOpen
   })))
   const [drawerMounted, setDrawerMounted] = useState(drawerOpen)
+  const [bridgeOpen, setBridgeOpen] = useState(false)
 
   useEffect(() => {
     if (drawerOpen && !drawerMounted) {
@@ -78,6 +80,15 @@ export function SessionView() {
           <button
             type="button"
             className="surface-button inspector-toggle"
+            title="跨引擎一键接力或双引擎同台对比"
+            onClick={() => setBridgeOpen(true)}
+          >
+            <ArrowsLeftRight size={15} />
+            <span>接力 / 对比</span>
+          </button>
+          <button
+            type="button"
+            className="surface-button inspector-toggle"
             aria-pressed={drawerOpen}
             title="打开文件、命令与预览器 (Ctrl+\)"
             onClick={() => setDrawerOpen(!drawerOpen)}
@@ -95,6 +106,7 @@ export function SessionView() {
           <LazyRightDrawer />
         </Suspense>
       )}
+      <EngineBridgeModal open={bridgeOpen} onClose={() => setBridgeOpen(false)} />
     </div>
   )
 }

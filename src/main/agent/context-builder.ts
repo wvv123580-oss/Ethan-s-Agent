@@ -5,7 +5,7 @@ import type { TaskPlanItem } from '../../shared/types/agent'
 import type { MemoryCategory } from '../../shared/types/memory'
 import type { RuleItem, SkillInput, SkillItem } from '../../shared/types/workspace'
 import type { AppStore } from '../storage/store'
-import { buildWorkspaceSnapshot } from './workspace-snapshot'
+import { buildWorkspaceSnapshot, getCachedGitSummary } from './workspace-snapshot'
 
 const MEMORY_CATEGORY_LABELS: Record<MemoryCategory, string> = {
   preference: '个人偏好',
@@ -52,10 +52,19 @@ export class ContextBuilder {
   lastRuleSources: readonly string[] = []
   workflowContext?: (sessionId:string)=>Promise<string>
   workflowExhausted?: (sessionId:string)=>Promise<boolean>
+  private rulesSkillsCache: {
+    key: string
+    at: number
+    result: { rules: RuleItem[]; skills: SkillItem[] }
+  } | null = null
   constructor(
     private store: AppStore,
     private globalDataDir: string
   ) {}
+
+  invalidateDiscoveryCache(): void {
+    this.rulesSkillsCache = null
+  }
 
   getGlobalSkillsDir(): string {
     const dir = path.join(this.globalDataDir, 'skills')
@@ -67,6 +76,11 @@ export class ContextBuilder {
     rules: RuleItem[]
     skills: SkillItem[]
   } {
+    const cacheKey = workspaceRoot ?? '__global__'
+    const now = Date.now()
+    if (this.rulesSkillsCache && this.rulesSkillsCache.key === cacheKey && now - this.rulesSkillsCache.at < 5000) {
+      return this.rulesSkillsCache.result
+    }
     const rules: RuleItem[] = []
     const skills: SkillItem[] = []
 
@@ -140,7 +154,9 @@ export class ContextBuilder {
       scanSkillsDir(path.join(workspaceRoot, '.agents', 'skills'), 'workspace')
     }
 
-    return { rules, skills }
+    const result = { rules, skills }
+    this.rulesSkillsCache = { key: cacheKey, at: now, result }
+    return result
   }
 
   saveGlobalSkill(input: SkillInput): SkillItem {
@@ -164,6 +180,7 @@ export class ContextBuilder {
     fs.writeFileSync(filePath, markdown, 'utf8')
 
     const id = `global:skill:${name}`
+    this.invalidateDiscoveryCache()
     return {
       id,
       slug,
@@ -197,6 +214,7 @@ export class ContextBuilder {
       fs.rmSync(targetPath, { force: true })
     }
     this.store.setSkillEnabled(skillId, true)
+    this.invalidateDiscoveryCache()
     return true
   }
 
@@ -336,6 +354,10 @@ export class ContextBuilder {
     }
   ): string[] {
     const sections: string[] = []
+    const gitSummary = getCachedGitSummary(workspaceRoot)
+    if (gitSummary) {
+      sections.push(`## 当前工作区 Git 状态\n${gitSummary}`)
+    }
     const memorySection = this.buildMemorySection(options?.workspaceId ?? null)
     if (memorySection) sections.push(memorySection)
 

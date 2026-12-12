@@ -67,21 +67,42 @@ export function assembleModelContext(params: {
   tools: ToolDefinition[]
   maxSingleToolOutputChars?: number
   previousCanonicalPrefix?: string
+  /** Keep thinking blocks only in the most recent N turns to prevent context bloat & attention dilution (default: 2). */
+  keepRecentThinkingTurns?: number
 }): AssembledModelContext {
   const maxSingle = params.maxSingleToolOutputChars ?? DEFAULT_TOOL_OUTPUT_MAX_CHARS
+  const keepThinkingTurns = params.keepRecentThinkingTurns ?? 2
   const stableTools = canonicalizeTools(params.tools)
   const projectedHistory = applyContextCheckpoint(params.messages, params.checkpoint)
 
-  // Generational freeze: only enforce deterministic single-output cap without sliding-window rewrites
+  // Identify the most recent N distinct turnIds so older thinking blocks can be safely pruned from model input
+  const recentTurnIds = new Set<string>()
+  for (let i = projectedHistory.length - 1; i >= 0 && recentTurnIds.size < keepThinkingTurns; i--) {
+    const tid = projectedHistory[i].turnId
+    if (tid) recentTurnIds.add(tid)
+  }
+
+  // Generational freeze: enforce deterministic single-output cap & prune stale thinking blocks (> N turns old)
   const frozenHistory: NormalizedMessage[] = projectedHistory.map((msg) => {
-    if (!msg.blocks.some((b) => b.type === 'tool_result' && b.output.length > maxSingle)) {
+    const pruneThinking = msg.role === 'assistant' && !recentTurnIds.has(msg.turnId)
+    const hasOversizedTool = msg.blocks.some((b) => b.type === 'tool_result' && b.output.length > maxSingle)
+    const hasPrunableThinking = pruneThinking && msg.blocks.some((b) => b.type === 'thinking')
+    if (!hasOversizedTool && !hasPrunableThinking) {
       return msg
     }
-    const nextBlocks: ContentBlock[] = msg.blocks.map((block) =>
-      block.type === 'tool_result' && block.output.length > maxSingle
-        ? { ...block, output: truncateToolOutput(block.output, maxSingle) }
-        : block
-    )
+    const nextBlocks: ContentBlock[] = []
+    for (const block of msg.blocks) {
+      if (pruneThinking && block.type === 'thinking') continue
+      if (block.type === 'tool_result' && block.output.length > maxSingle) {
+        nextBlocks.push({ ...block, output: truncateToolOutput(block.output, maxSingle) })
+      } else {
+        nextBlocks.push(block)
+      }
+    }
+    // Preserve at least a lightweight placeholder if an assistant turn only had thinking
+    if (nextBlocks.length === 0) {
+      return msg
+    }
     return { ...msg, blocks: nextBlocks }
   })
 

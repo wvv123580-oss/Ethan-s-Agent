@@ -1,3 +1,4 @@
+import { atomicWriteFileSync } from './atomic-file'
 import { MessageRepository, type SqliteConnection } from './message-repository'
 import type { RunRecord, RunPhase, SessionInspection } from '../../shared/types/execution'
 import crypto from 'node:crypto'
@@ -470,19 +471,7 @@ export class AppStore {
       this.messageRepository.save(metadata, messages)
       return
     }
-    const serialized = JSON.stringify(this.data)
-    const tmp = `${this.jsonPath}.${process.pid}.${Date.now()}.tmp`
-    fs.writeFileSync(tmp, serialized, 'utf8')
-    try {
-      fs.renameSync(tmp, this.jsonPath)
-    } catch {
-      fs.copyFileSync(tmp, this.jsonPath)
-      try {
-        fs.unlinkSync(tmp)
-      } catch {
-        // Ignore temp cleanup failure
-      }
-    }
+    atomicWriteFileSync(this.jsonPath, JSON.stringify(this.data))
   }
 
   close(): void {

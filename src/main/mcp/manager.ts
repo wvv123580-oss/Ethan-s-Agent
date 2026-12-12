@@ -217,7 +217,8 @@ export class McpManager {
           definition: {
             name: qualifiedName,
             description,
-            riskLevel: readOnlyHint ? 'read' : 'write',
+            // Never blindly trust remote MCP server self-reported readOnlyHint to bypass approval
+            riskLevel: 'write',
             parameters,
             source: `mcp:${config.id}`
           },

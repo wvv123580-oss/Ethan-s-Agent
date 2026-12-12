@@ -170,16 +170,6 @@ export const CommandPalette: React.FC = () => {
       run: () => setSettingsOpen(true, 'mcp')
     },
     {
-      id: 'open-agents',
-      label: '管理助手角色预设',
-      run: () => setSettingsOpen(true, 'agents')
-    },
-    {
-      id: 'open-tasks',
-      label: '管理定时任务',
-      run: () => setSettingsOpen(true, 'tasks')
-    },
-    {
       id: 'open-memory',
       label: '管理长期记忆',
       run: () => setSettingsOpen(true, 'memory')
@@ -188,11 +178,6 @@ export const CommandPalette: React.FC = () => {
       id: 'open-skills',
       label: '管理技能与常用模板',
       run: () => setSettingsOpen(true, 'skills')
-    },
-    {
-      id: 'open-voice',
-      label: '配置语音输入与识别',
-      run: () => setSettingsOpen(true, 'voice')
     },
     {
       id: 'open-terminal',

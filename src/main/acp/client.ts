@@ -19,6 +19,7 @@ import type {
   ImageContentBlock,
   NormalizedMessage
 } from '../../shared/types/provider'
+import { extractCompactionFacts } from '../agent/compactor'
 import type { ContextBuilder } from '../agent/context-builder'
 import { captureWorkspaceBaseline, type SnapshotManager } from '../agent/snapshot-manager'
 import {
@@ -553,11 +554,12 @@ export class AntigravityAcpManager {
     method: string,
     params?: unknown,
     timeoutMs = 120000,
-    options?: { acpSessionId?: string; inactivityBased?: boolean }
+    options?: { acpSessionId?: string; inactivityBased?: boolean; keepAliveOnSilence?: boolean }
   ): Promise<unknown> {
     const id = this.nextRpcId++
     return new Promise((resolve, reject) => {
       let timer: ReturnType<typeof setTimeout> | null = null
+      let silentMinutes = 0
 
       const clearTimer = (): void => {
         if (timer) {
@@ -571,8 +573,24 @@ export class AntigravityAcpManager {
         timer = setTimeout(() => {
           const entry = this.pendingRpcs.get(id)
           if (!entry) return
+          // Never auto-kill an active ACP session/prompt while the child process is still alive!
+          // Emit a gentle non-destructive notice instead so long-running tasks are never cut off at 300s.
+          if (options?.keepAliveOnSilence && this.proc && !this.proc.killed && this.state.status === 'connected') {
+            silentMinutes += Math.max(1, Math.round(timeoutMs / 60000))
+            const localId = entry.acpSessionId ? this.localSessionByAcp.get(entry.acpSessionId) : undefined
+            const activeTurn = localId ? this.activeTurns.get(localId) : undefined
+            if (localId && activeTurn) {
+              this.emitEvent({
+                type: 'notice',
+                sessionId: localId,
+                message: `后台仍在执行中（已静默 ${silentMinutes} 分钟，进程正常运行），可继续等待或随时点击「停止」中止。`
+              })
+            }
+            armTimer()
+            return
+          }
           this.pendingRpcs.delete(id)
-          // If a prompt timed out due to genuine silence, cancel & invalidate stale ACP session
+          // If a prompt timed out due to dead/disconnected channel, cancel & invalidate stale ACP session
           if (entry.acpSessionId && method === 'session/prompt') {
             try {
               this.sendNotification('session/cancel', { sessionId: entry.acpSessionId })
@@ -610,7 +628,10 @@ export class AntigravityAcpManager {
         method,
         acpSessionId: options?.acpSessionId,
         inactivityBased: options?.inactivityBased,
-        resetTimer: armTimer,
+        resetTimer: () => {
+          silentMinutes = 0
+          armTimer()
+        },
         pauseTimer: clearTimer,
         clearTimer,
         resolve: (v) => {
@@ -1487,13 +1508,34 @@ export class AntigravityAcpManager {
             }
             // Fallback context recovery: if a brand-new ACP session had to be created for an existing
             // conversation (e.g. engine lacks resume/load or rollout expired), replay local history so context is never lost.
-            const latestMessages = this.store.getSession(params.sessionId)?.messages ?? []
+            const latestSession = this.store.getSession(params.sessionId)
+            const latestMessages = latestSession?.messages ?? []
             const historyRecovery = buildAcpHistoryRecoveryPrompt(latestMessages, currentUserMessageId)
             if (historyRecovery) {
               const workspaceLabel = workspaceRoot ? `当前工作区：${workspaceRoot}\n` : ''
-              const plan = this.store.getSession(params.sessionId)?.taskPlan
+              const plan = latestSession?.taskPlan
               const planText = this.contextBuilder?.buildTaskPlanSection(plan)
-              if (workspaceLabel || planText) parts.push({ type: 'text', text: [workspaceLabel, planText].filter(Boolean).join('\n') })
+              const facts = extractCompactionFacts(
+                latestMessages,
+                plan,
+                latestSession?.changes.filter((c) => !c.undone).map((c) => c.relativePath)
+              )
+              const factLines: string[] = []
+              if (facts.filePaths.length > 0) {
+                factLines.push(`- 已涉及/修改文件：${facts.filePaths.map((p) => `\`${p}\``).join(', ')}`)
+              }
+              if (facts.failures.length > 0) {
+                factLines.push(`- 历史失败与报错（勿重复踩坑）：\n  - ${facts.failures.join('\n  - ')}`)
+              }
+              if (facts.unresolvedTasks.length > 0) {
+                factLines.push(`- 未完成任务项：\n  - ${facts.unresolvedTasks.join('\n  - ')}`)
+              }
+              const factBlock =
+                factLines.length > 0
+                  ? `<session_recovery_facts>\n${factLines.join('\n')}\n</session_recovery_facts>`
+                  : ''
+              const header = [workspaceLabel, planText, factBlock].filter(Boolean).join('\n\n')
+              if (header) parts.push({ type: 'text', text: header })
               parts.push({ type: 'text', text: historyRecovery })
               this.emitEvent({ type: 'notice', sessionId: params.sessionId, message: '已从本地记录恢复对话上下文' })
             }
@@ -1546,7 +1588,7 @@ export class AntigravityAcpManager {
             prompt: promptParts
           },
           300000,
-          { acpSessionId, inactivityBased: true }
+          { acpSessionId, inactivityBased: true, keepAliveOnSilence: true }
         )) as Record<string, unknown>
       } catch (firstErr) {
         const gFirst = normalizeToGoogleRpcError(firstErr, this.engineType)
@@ -1573,7 +1615,7 @@ export class AntigravityAcpManager {
               prompt: retryPromptParts
             },
             300000,
-            { acpSessionId: recovered.acpSessionId, inactivityBased: true }
+            { acpSessionId: recovered.acpSessionId, inactivityBased: true, keepAliveOnSilence: true }
           )) as Record<string, unknown>
         } else {
           throw firstErr

@@ -327,7 +327,7 @@ export interface ElectronAPI {
     enhancePrompt: (
       draft: string,
       sessionId?: string
-    ) => Promise<{ ok: boolean; text: string; mode: 'ai' | 'local' }>
+    ) => Promise<{ ok: boolean; text: string; mode: 'ai' | 'local'; modelLabel?: string }>
     onStreamEvent: (listener: (event: AgentStreamEvent) => void) => () => void
   }
   provider: {

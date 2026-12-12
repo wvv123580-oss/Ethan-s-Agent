@@ -7,6 +7,7 @@ import type { NormalizedMessage } from '../../shared/types/provider';
 import i18n from '../i18n';
 import type { AppStoreState, LiveStreamState, CommandLogItem, DrawerTab, SettingsTab } from './app-state'
 import { createInitialLiveStream } from './live-stream'
+import { useDrawerTabs } from './drawer-tabs'
 import { createStreamQueue } from './stream-queue'
 import { isRunBusy, startRun, rejectRun } from './run-state'
 import { createSettingsSlice } from './settings-slice'
@@ -1208,9 +1209,20 @@ export const useAppStore = create<AppStoreState>((set, get, store) => {
   setSidebarGroupMode: (mode: 'project' | 'time') => set({ sidebarGroupMode: mode }),
   setChatViewMode: (mode: 'chat' | 'trace') => set({ chatViewMode: mode }),
   setSidebarOpen: (open: boolean) => set({ sidebarOpen: open }),
-  setDrawerOpen: (open: boolean, tab?: DrawerTab) =>
-    set((s) => ({ drawerOpen: open, drawerTab: tab ?? s.drawerTab })),
-  setDrawerTab: (tab: DrawerTab) => set({ drawerTab: tab }),
+  setDrawerOpen: (open: boolean, tab?: DrawerTab) => {
+    if (open && tab === 'files') {
+      useDrawerTabs.getState().openOrActivateTab({ kind: 'files' })
+    } else if (open && tab === 'terminal') {
+      useDrawerTabs.getState().openOrActivateTab({ kind: 'terminal' })
+    }
+    set((s) => ({ drawerOpen: open, drawerTab: tab ?? s.drawerTab }))
+  },
+  setDrawerTab: (tab: DrawerTab) => {
+    if (tab === 'files' || tab === 'terminal') {
+      useDrawerTabs.getState().openOrActivateTab({ kind: tab })
+    }
+    set({ drawerTab: tab })
+  },
   setDrawerWidth: (width: number) =>
     set((s) => {
       const winW = typeof window !== 'undefined' ? window.innerWidth : 1320
@@ -1218,7 +1230,14 @@ export const useAppStore = create<AppStoreState>((set, get, store) => {
       const maxSafe = Math.max(300, Math.min(720, winW - sidebarW - 440))
       return { drawerWidth: Math.min(maxSafe, Math.max(300, Math.round(width))) }
     }),
-  openFilePreview: (relPath: string | null) =>
+  openFilePreview: (relPath: string | null) => {
+    if (relPath) {
+      useDrawerTabs.getState().openOrActivateTab({
+        kind: 'file-preview',
+        filePath: relPath,
+        title: relPath.split(/[\\/]/).pop() || relPath
+      })
+    }
     set((s) => ({
       selectedFilePreviewPath: relPath,
       previewTarget: relPath
@@ -1230,17 +1249,25 @@ export const useAppStore = create<AppStoreState>((set, get, store) => {
         : null,
       drawerOpen: relPath ? true : s.drawerOpen,
       drawerTab: relPath ? 'preview' : s.drawerTab
-    })),
-  openPreviewUrl: (url: string, title?: string) =>
+    }))
+  },
+  openPreviewUrl: (url: string, title?: string) => {
+    const cleanTitle = title?.trim() || url.replace(/^https?:\/\//i, '').slice(0, 48)
+    useDrawerTabs.getState().openOrActivateTab({
+      kind: 'web-preview',
+      url,
+      title: cleanTitle
+    })
     set({
       previewTarget: {
         kind: 'url',
-        title: title?.trim() || url.replace(/^https?:\/\//i, '').slice(0, 48),
+        title: cleanTitle,
         url
       },
       drawerOpen: true,
       drawerTab: 'preview'
-    }),
+    })
+  },
   clearPreviewTarget: () =>
     set({
       previewTarget: null,

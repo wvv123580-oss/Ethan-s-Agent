@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -24,11 +24,19 @@ interface CachedSnapshot {
   expiresAt: number
 }
 
+interface CachedGitSummary {
+  text: string | null
+  expiresAt: number
+  refreshing: boolean
+}
+
 const snapshotCache = new Map<string, CachedSnapshot>()
+const gitCache = new Map<string, CachedGitSummary>()
 const CACHE_TTL_MS = 30_000
 
 export function clearWorkspaceSnapshotCache(): void {
   snapshotCache.clear()
+  gitCache.clear()
 }
 
 export function buildRuntimeEnvironmentHint(defaultShell: 'powershell' | 'cmd' | 'bash' = 'powershell'): string {
@@ -115,32 +123,58 @@ function listTopLevelEntries(workspaceRoot: string, maxEntries = 35): string[] {
   }
 }
 
-function getFastGitSummary(workspaceRoot: string): string | null {
-  if (!fs.existsSync(path.join(workspaceRoot, '.git'))) return null
-  try {
-    const branch = execFileSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], {
-      cwd: workspaceRoot,
-      timeout: 800,
-      stdio: ['ignore', 'pipe', 'ignore']
+function execGitAsync(args: string[], cwd: string): Promise<string | null> {
+  return new Promise((resolve) => {
+    execFile('git', args, { cwd, timeout: 1500, windowsHide: true }, (err, stdout) => {
+      if (err) {
+        resolve(null)
+        return
+      }
+      resolve(stdout.trim())
     })
-      .toString('utf8')
-      .trim()
-    const statusRaw = execFileSync('git', ['status', '--porcelain'], {
-      cwd: workspaceRoot,
-      timeout: 800,
-      stdio: ['ignore', 'pipe', 'ignore']
-    })
-      .toString('utf8')
-      .trim()
-    const changedCount = statusRaw ? statusRaw.split(/\r?\n/).filter(Boolean).length : 0
-    return changedCount > 0
-      ? `Git 分支：\`${branch}\`（${changedCount} 处未提交改动）`
-      : `Git 分支：\`${branch}\`（工作树干净）`
-  } catch {
-    return null
-  }
+  })
 }
 
+/**
+ * Non-blocking Git summary: returns last cached value immediately and refreshes asynchronously
+ * so Electron's main process never stalls on slow Git status calls.
+ */
+export function getCachedGitSummary(workspaceRoot: string | null): string | null {
+  if (!workspaceRoot || !fs.existsSync(path.join(workspaceRoot, '.git'))) return null
+  const now = Date.now()
+  const existing = gitCache.get(workspaceRoot)
+  if (existing && existing.expiresAt > now) {
+    return existing.text
+  }
+  if (!existing?.refreshing) {
+    const entry: CachedGitSummary = {
+      text: existing?.text ?? null,
+      expiresAt: existing?.expiresAt ?? 0,
+      refreshing: true
+    }
+    gitCache.set(workspaceRoot, entry)
+    void Promise.all([
+      execGitAsync(['rev-parse', '--abbrev-ref', 'HEAD'], workspaceRoot),
+      execGitAsync(['status', '--porcelain'], workspaceRoot)
+    ]).then(([branch, statusRaw]) => {
+      if (branch) {
+        const changedCount = statusRaw ? statusRaw.split(/\r?\n/).filter(Boolean).length : 0
+        entry.text =
+          changedCount > 0
+            ? `Git 分支：\`${branch}\`（${changedCount} 处未提交改动）`
+            : `Git 分支：\`${branch}\`（工作树干净）`
+      }
+      entry.expiresAt = Date.now() + CACHE_TTL_MS
+      entry.refreshing = false
+    })
+  }
+  return existing?.text ?? null
+}
+
+/**
+ * Static cache-friendly workspace snapshot (OS, shell, tech stack, top-level structure).
+ * Deliberately excludes volatile Git dirty counts so static system prompt prefixes stay immutable across edits.
+ */
 export function buildWorkspaceSnapshot(
   workspaceRoot: string | null,
   defaultShell: 'powershell' | 'cmd' | 'bash' = 'powershell'
@@ -157,10 +191,8 @@ export function buildWorkspaceSnapshot(
     if (stack.length > 0) {
       lines.push(`项目栈：${stack.join('；')}`)
     }
-    const git = getFastGitSummary(workspaceRoot)
-    if (git) {
-      lines.push(git)
-    }
+    // Kick off async Git refresh for dynamic tail without blocking main thread
+    getCachedGitSummary(workspaceRoot)
     const entries = listTopLevelEntries(workspaceRoot)
     if (entries.length > 0) {
       lines.push(`顶层目录结构：${entries.join(', ')}`)

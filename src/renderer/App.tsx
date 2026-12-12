@@ -1,5 +1,5 @@
 import { ApplicationNav } from './components/layout/ApplicationNav'
-import React, { lazy, Suspense, useEffect } from 'react'
+import React, { lazy, Suspense, useEffect, useState } from 'react'
 import { SessionView } from './components/layout/SessionView'
 import { Titlebar } from './components/layout/Titlebar'
 import { useAppStore } from './stores/appStore'
@@ -9,12 +9,6 @@ const LazyCommandPalette = lazy(() =>
 )
 const LazySettingsView = lazy(() =>
   import('./components/settings/SettingsView').then((m) => ({ default: m.SettingsView }))
-)
-const LazyDashboard = lazy(() =>
-  import('./components/workbench/Dashboard').then((m) => ({ default: m.Dashboard }))
-)
-const LazyProjectsView = lazy(() =>
-  import('./components/workbench/ProjectsView').then((m) => ({ default: m.ProjectsView }))
 )
 
 const ViewLoadingFallback: React.FC = () => (
@@ -49,10 +43,17 @@ class ViewErrorBoundary extends React.Component<
   render(): React.ReactNode {
     if (this.state.hasError) {
       return (
-        <div className="flex-1 flex items-center justify-center p-8 bg-white">
+        <div
+          className="flex-1 flex items-center justify-center p-8"
+          style={{ background: 'var(--lg-content-surface)' }}
+        >
           <div
             className="max-w-md w-full rounded-2xl border p-6 text-center space-y-3"
-            style={{ borderColor: 'var(--lg-border-hairline)', boxShadow: 'var(--lg-shadow-sm)' }}
+            style={{
+              background: 'var(--lg-content-subtle)',
+              borderColor: 'var(--lg-border-hairline)',
+              boxShadow: 'var(--lg-shadow-sm)'
+            }}
           >
             <div className="text-sm font-semibold" style={{ color: 'var(--lg-text-primary)' }}>
               当前视图出现异常，已自动隔离保护
@@ -71,8 +72,9 @@ class ViewErrorBoundary extends React.Component<
               <button
                 type="button"
                 onClick={() => window.location.reload()}
-                className="ea-focus h-8 px-4 rounded-lg border text-xs font-medium cursor-pointer bg-white hover:bg-zinc-50"
+                className="ea-focus h-8 px-4 rounded-lg border text-xs font-medium cursor-pointer hover:opacity-85"
                 style={{
+                  background: 'var(--lg-content-surface)',
                   borderColor: 'var(--lg-border-hairline)',
                   color: 'var(--lg-text-secondary)'
                 }}
@@ -91,12 +93,18 @@ class ViewErrorBoundary extends React.Component<
 export const App: React.FC = () => {
   const initialized = useAppStore((state) => state.initialized)
   const settingsOpen = useAppStore((state) => state.settingsOpen)
-  const primaryView = useAppStore((state) => state.primaryView)
   const cmdkOpen = useAppStore((state) => state.cmdkOpen)
   const themeSetting = useAppStore((state) => state.settings?.theme ?? 'light')
   const bootstrap = useAppStore((state) => state.bootstrap)
   const handleStreamEvent = useAppStore((state) => state.handleStreamEvent)
   const handleCommandOutput = useAppStore((state) => state.handleCommandOutput)
+  const [settingsMounted, setSettingsMounted] = useState(false)
+
+  useEffect(() => {
+    if (settingsOpen && !settingsMounted) {
+      setSettingsMounted(true)
+    }
+  }, [settingsOpen, settingsMounted])
 
   useEffect(() => {
     const applyTheme = (): void => {
@@ -127,15 +135,50 @@ export const App: React.FC = () => {
   }, [bootstrap, handleStreamEvent, handleCommandOutput])
 
   useEffect(() => {
+    let lastEscAt = 0
     const onKeyDown = (e: KeyboardEvent): void => {
+      const state = useAppStore.getState()
+
+      // Double-Esc shortcut: safely stop an active run without reaching for the mouse
+      if (e.key === 'Escape' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+        const busy =
+          state.agentStatus === 'streaming' ||
+          state.agentStatus === 'executing_tools'
+        if (busy && !state.cmdkOpen && !state.settingsOpen) {
+          const now = Date.now()
+          if (now - lastEscAt <= 850) {
+            lastEscAt = 0
+            e.preventDefault()
+            void state.abortActiveRun()
+          } else {
+            lastEscAt = now
+            state.showToast('再按一次 Esc 停止当前执行', 1400)
+          }
+        }
+        return
+      }
+
       const mod = e.ctrlKey || e.metaKey
       if (!mod) return
       const key = e.key.toLowerCase()
-      const state = useAppStore.getState()
 
       if (key === 'k') {
         e.preventDefault()
         state.setCmdkOpen(!state.cmdkOpen)
+      } else if (key === 'l') {
+        e.preventDefault()
+        if (state.settingsOpen) state.setSettingsOpen(false)
+        if (state.primaryView !== 'sessions') state.openPrimaryView('sessions')
+        requestAnimationFrame(() => {
+          const input = document.querySelector<HTMLTextAreaElement>('textarea[data-composer-input="true"]')
+          input?.focus()
+        })
+      } else if (e.shiftKey && key === 'd') {
+        e.preventDefault()
+        const currentTheme = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'
+        const nextTheme = currentTheme === 'dark' ? 'light' : 'dark'
+        void state.updateSettings({ theme: nextTheme })
+        state.showToast(nextTheme === 'dark' ? '已切换为暖炭黑深色主题' : '已切换为暖白浅色主题', 1400)
       } else if (key === 'b') {
         e.preventDefault()
         const viewingSessions = state.primaryView === 'sessions' && !state.settingsOpen
@@ -172,7 +215,7 @@ export const App: React.FC = () => {
     )
   }
 
-  const showSession = !settingsOpen && primaryView === 'sessions'
+  const showSession = !settingsOpen
   return (
     <div
       className="lg-canvas h-screen w-screen flex flex-col overflow-hidden"
@@ -184,17 +227,11 @@ export const App: React.FC = () => {
         <div className="work-outlet" hidden={!showSession}>
           <ViewErrorBoundary><SessionView /></ViewErrorBoundary>
         </div>
-        {!showSession && (
-          <div className="work-outlet" key={settingsOpen ? 'settings' : primaryView}>
+        {settingsMounted && (
+          <div className="work-outlet" hidden={showSession}>
             <ViewErrorBoundary>
               <Suspense fallback={<ViewLoadingFallback />}>
-                {settingsOpen ? (
-                  <LazySettingsView />
-                ) : primaryView === 'projects' ? (
-                  <LazyProjectsView />
-                ) : (
-                  <LazyDashboard />
-                )}
+                <LazySettingsView />
               </Suspense>
             </ViewErrorBoundary>
           </div>

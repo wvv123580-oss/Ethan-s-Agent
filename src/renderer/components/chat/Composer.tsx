@@ -12,9 +12,7 @@ import {
   Image as ImageIcon,
   LockSimple,
   MagicWand,
-  Microphone,
   Plus,
-  Robot,
   Sparkle,
   Stop,
   TerminalWindow,
@@ -24,17 +22,6 @@ import type { AcpSlashCommand } from '../../../shared/types/acp'
 import type { ImageContentBlock } from '../../../shared/types/provider'
 import { useAppStore } from '../../stores/appStore'
 import { isRunBusy } from '../../stores/run-state'
-
-interface BrowserSpeechRecognition {
-  lang: string
-  continuous: boolean
-  interimResults: boolean
-  onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null
-  onerror: ((ev: { error?: string }) => void) | null
-  onend: (() => void) | null
-  start: () => void
-  stop: () => void
-}
 
 function readFileAsImageBlock(file: File): Promise<ImageContentBlock> {
   return new Promise((resolve, reject) => {
@@ -81,8 +68,6 @@ export const Composer: React.FC = () => {
     activeSession,
     providers,
     skills,
-    agentPresets,
-    settings,
     acpState,
     codexAcpState,
     agentStatus,
@@ -93,7 +78,6 @@ export const Composer: React.FC = () => {
     switchModel,
     setAcpModel,
     setThinkingLevel,
-    setSessionAgentPreset,
     setSettingsOpen,
     cyclePermissionMode,
     compactContext,
@@ -107,8 +91,6 @@ export const Composer: React.FC = () => {
     activeSession: state.activeSession,
     providers: state.providers,
     skills: state.skills,
-    agentPresets: state.agentPresets,
-    settings: state.settings,
     acpState: state.acpState,
     codexAcpState: state.codexAcpState,
     agentStatus: state.agentStatus,
@@ -119,7 +101,6 @@ export const Composer: React.FC = () => {
     switchModel: state.switchModel,
     setAcpModel: state.setAcpModel,
     setThinkingLevel: state.setThinkingLevel,
-    setSessionAgentPreset: state.setSessionAgentPreset,
     setSettingsOpen: state.setSettingsOpen,
     cyclePermissionMode: state.cyclePermissionMode,
     compactContext: state.compactContext,
@@ -156,8 +137,6 @@ export const Composer: React.FC = () => {
   const [thinkingPopoverMounted, setThinkingPopoverMounted] = useState(false)
   const [workspacePopoverOpen, setWorkspacePopoverOpen] = useState(false)
   const [workspacePopoverMounted, setWorkspacePopoverMounted] = useState(false)
-  const [personaPopoverOpen, setPersonaPopoverOpen] = useState(false)
-  const [personaPopoverMounted, setPersonaPopoverMounted] = useState(false)
   const [plusMenuOpen, setPlusMenuOpen] = useState(false)
   const [plusMenuMounted, setPlusMenuMounted] = useState(false)
   const [enhancingPrompt, setEnhancingPrompt] = useState(false)
@@ -173,10 +152,6 @@ export const Composer: React.FC = () => {
   const [commandsLoading, setCommandsLoading] = useState(false)
   const [commandLoadFailed, setCommandLoadFailed] = useState(false)
   const [compacting, setCompacting] = useState(false)
-  const [recordingVoice, setRecordingVoice] = useState(false)
-  const [transcribingVoice, setTranscribingVoice] = useState(false)
-  const [recordingSec, setRecordingSec] = useState(0)
-  const [voiceError, setVoiceError] = useState<string | null>(null)
 
   useEffect(() => {
     if (plusMenuOpen) {
@@ -217,12 +192,6 @@ export const Composer: React.FC = () => {
   const containerRef = useRef<HTMLDivElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null)
-  const mediaStreamRef = useRef<MediaStream | null>(null)
-  const recognitionRef = useRef<BrowserSpeechRecognition | null>(null)
-  const voiceTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
-  const isMountedRef = useRef(true)
-  const applyVoiceTranscriptRef = useRef<(transcript: string) => Promise<void>>(async () => {})
 
   // Auto-grow textarea cleanly from 2 lines (~48px) up to 260px with no visible scrollbar
   useLayoutEffect(() => {
@@ -239,15 +208,10 @@ export const Composer: React.FC = () => {
     setSlashPopoverOpen(false)
     setThinkingPopoverOpen(false)
     setWorkspacePopoverOpen(false)
-    setPersonaPopoverOpen(false)
     setPlusMenuOpen(false)
   }
 
   const activeWs = workspaces.find((w) => w.id === activeWorkspaceId)
-  const activePreset =
-    agentPresets.find((a) => a.id === activeSession?.agentPresetId) ??
-    agentPresets.find((a) => a.id === 'agent-general') ??
-    agentPresets[0]
   const isCodexAcp = activeSession?.engineType === 'codex-acp'
   const isAcp = activeSession?.engineType === 'antigravity-acp' || isCodexAcp
   const engine = activeSession?.engineType
@@ -279,32 +243,6 @@ export const Composer: React.FC = () => {
   const currentAcpState = isCodexAcp ? codexAcpState : acpState
   const isLocked = Boolean(activeSession?.engineLocked || (activeSession?.messages.length ?? 0) > 0)
   const isBusy = isRunBusy(agentStatus)
-
-  useEffect(() => {
-    if (personaPopoverOpen) {
-      setPersonaPopoverMounted(true)
-      return undefined
-    }
-    if (personaPopoverMounted) {
-      const timer = setTimeout(() => setPersonaPopoverMounted(false), 150)
-      return () => clearTimeout(timer)
-    }
-    return undefined
-  }, [personaPopoverOpen, personaPopoverMounted])
-
-  useEffect(() => {
-    isMountedRef.current = true
-    return () => {
-      isMountedRef.current = false
-      if (voiceTimerRef.current) clearInterval(voiceTimerRef.current)
-      mediaStreamRef.current?.getTracks().forEach((t) => t.stop())
-      try {
-        recognitionRef.current?.stop()
-      } catch {
-        // ignore
-      }
-    }
-  }, [])
 
   useEffect(() => {
     if (modelPopoverOpen) {
@@ -349,7 +287,6 @@ export const Composer: React.FC = () => {
       !slashPopoverOpen &&
       !thinkingPopoverOpen &&
       !workspacePopoverOpen &&
-      !personaPopoverOpen &&
       !plusMenuOpen
     ) {
       return
@@ -376,7 +313,6 @@ export const Composer: React.FC = () => {
     slashPopoverOpen,
     thinkingPopoverOpen,
     workspacePopoverOpen,
-    personaPopoverOpen,
     plusMenuOpen
   ])
 
@@ -401,157 +337,6 @@ export const Composer: React.FC = () => {
     closeAllPopovers()
     setSlashQuery('')
     setSlashPopoverOpen(next)
-  }
-
-  const applyVoiceTranscript = async (transcript: string): Promise<void> => {
-    const clean = transcript.trim()
-    if (!clean || !isMountedRef.current) return
-    const nextText = text.trim() ? `${text.trimEnd()} ${clean}` : clean
-    if (settings?.voice?.autoSend && !isBusy && !standaloneSlash(nextText, isAcp ? sessionCommands : LOCAL_COMMANDS, isAcp)) {
-      setText(nextText)
-      const submitted = getDraft(draftId)
-      if (await sendMessage(nextText, { files: attachedFiles, images: attachedImages, skills: attachedSkillIds })) {
-        clearSubmittedDraft(draftId, submitted)
-      }
-    } else {
-      setText(nextText)
-      textareaRef.current?.focus()
-    }
-  }
-  applyVoiceTranscriptRef.current = applyVoiceTranscript
-
-  const stopRecordingTimer = (): void => {
-    if (voiceTimerRef.current) {
-      clearInterval(voiceTimerRef.current)
-      voiceTimerRef.current = null
-    }
-    setRecordingSec(0)
-  }
-
-  const handleToggleVoice = async (): Promise<void> => {
-    if (transcribingVoice) return
-    setVoiceError(null)
-    const voiceMode = settings?.voice?.mode ?? 'api'
-
-    if (recordingVoice) {
-      setRecordingVoice(false)
-      stopRecordingTimer()
-      if (voiceMode === 'browser') {
-        try {
-          recognitionRef.current?.stop()
-        } catch {
-          // ignore
-        }
-        return
-      }
-      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-        mediaRecorderRef.current.stop()
-      }
-      return
-    }
-
-    if (voiceMode === 'browser') {
-      const win = window as unknown as {
-        SpeechRecognition?: new () => BrowserSpeechRecognition
-        webkitSpeechRecognition?: new () => BrowserSpeechRecognition
-      }
-      const Ctor = win.SpeechRecognition || win.webkitSpeechRecognition
-      if (!Ctor) {
-        setVoiceError('当前环境不支持浏览器内置语音识别，建议切换为「接口精准转写」。')
-        return
-      }
-      const rec = new Ctor()
-      rec.lang =
-        settings?.voice?.language === 'en-US'
-          ? 'en-US'
-          : 'zh-CN'
-      rec.continuous = true
-      rec.interimResults = false
-      let collected = ''
-      rec.onresult = (ev) => {
-        // Rebuild full transcript from ev.results to avoid quadratic duplication in continuous mode
-        let full = ''
-        for (let i = 0; i < ev.results.length; i++) {
-          const item = ev.results[i]?.[0]?.transcript
-          if (item) full += item
-        }
-        collected = full
-      }
-      rec.onerror = (ev) => {
-        if (!isMountedRef.current) return
-        setRecordingVoice(false)
-        stopRecordingTimer()
-        setVoiceError(`语音识别失败：${ev.error || '请检查麦克风权限'}`)
-      }
-      rec.onend = () => {
-        if (!isMountedRef.current) return
-        setRecordingVoice(false)
-        stopRecordingTimer()
-        if (collected.trim()) {
-          void applyVoiceTranscriptRef.current(collected)
-        }
-      }
-      recognitionRef.current = rec
-      setRecordingVoice(true)
-      setRecordingSec(0)
-      voiceTimerRef.current = setInterval(() => setRecordingSec((s) => s + 1), 1000)
-      rec.start()
-      return
-    }
-
-    // API Transcription Mode (MediaRecorder -> IPC voice.transcribe)
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-      mediaStreamRef.current = stream
-      const recorder = new MediaRecorder(stream)
-      const chunks: BlobPart[] = []
-      recorder.ondataavailable = (e) => {
-        if (e.data.size > 0) chunks.push(e.data)
-      }
-      recorder.onstop = () => {
-        stream.getTracks().forEach((t) => t.stop())
-        mediaStreamRef.current = null
-        const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' })
-        if (blob.size === 0 || !isMountedRef.current) return
-        setTranscribingVoice(true)
-        void (async () => {
-          try {
-            const base64 = await new Promise<string>((resolve) => {
-              const reader = new FileReader()
-              reader.onload = () => {
-                const s = String(reader.result || '')
-                resolve(s.includes(',') ? s.slice(s.indexOf(',') + 1) : s)
-              }
-              reader.readAsDataURL(blob)
-            })
-            const res = await window.api.voice.transcribe({
-              audioBase64: base64,
-              mimeType: blob.type,
-              language: settings?.voice?.language
-            })
-            if (!isMountedRef.current) return
-            if (res.ok && res.text) {
-              await applyVoiceTranscriptRef.current(res.text)
-            } else if (!res.ok) {
-              setVoiceError(res.error?.message || '语音转写失败，请检查语音设置。')
-            }
-          } finally {
-            if (isMountedRef.current) setTranscribingVoice(false)
-          }
-        })()
-      }
-      mediaRecorderRef.current = recorder
-      setRecordingVoice(true)
-      setRecordingSec(0)
-      voiceTimerRef.current = setInterval(() => setRecordingSec((s) => s + 1), 1000)
-      recorder.start()
-    } catch (err) {
-      setRecordingVoice(false)
-      stopRecordingTimer()
-      setVoiceError(
-        err instanceof Error ? `无法启动麦克风：${err.message}` : '无法访问麦克风权限'
-      )
-    }
   }
 
   const handleTextChange = (val: string, caret: number): void => {
@@ -700,8 +485,10 @@ export const Composer: React.FC = () => {
         setText(res.text.trim())
         textareaRef.current?.focus()
         showToast(
-          res.mode === 'ai' ? '已通过 AI 润色优化提示词' : '已按结构化模板优化提示词',
-          2200
+          res.mode === 'ai'
+            ? `已由 ${res.modelLabel || 'AI 模型'} 优化提示词`
+            : '已按本地模板优化（在设置配置 DeepSeek API 后自动启用 AI 优化）',
+          2600
         )
       } else {
         showToast('提示词优化未返回新内容，请稍后重试', 2200)
@@ -1272,58 +1059,6 @@ export const Composer: React.FC = () => {
           </div>
         )}
 
-        {/* Agent Persona Picker Popover */}
-        {personaPopoverMounted && (
-          <div
-            className={`lg-popover ${personaPopoverOpen ? 'lg-popover-enter' : 'lg-popover-exit'} absolute bottom-full left-0 mb-2 w-72 max-h-72 overflow-y-auto ea-scroll rounded-xl p-1.5 z-40 space-y-0.5 text-xs`}
-          >
-            <div
-              className="px-2.5 py-1 font-medium flex items-center justify-between"
-              style={{ color: 'var(--lg-text-muted)' }}
-            >
-              <span>助手角色</span>
-              <button
-                type="button"
-                onClick={() => {
-                  setPersonaPopoverOpen(false)
-                  setSettingsOpen(true, 'agents')
-                }}
-                className="cursor-pointer hover:underline"
-                style={{ color: 'var(--lg-blue)' }}
-              >
-                管理角色
-              </button>
-            </div>
-            {agentPresets.map((preset) => {
-              const selected =
-                (activeSession?.agentPresetId ?? 'agent-general') === preset.id
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => {
-                    void setSessionAgentPreset(preset.id)
-                    setPersonaPopoverOpen(false)
-                  }}
-                  className="ea-focus lg-interactive w-full text-left px-2.5 py-1.5 rounded-lg flex items-start gap-2 cursor-pointer hover:bg-zinc-100"
-                  style={{
-                    background: selected ? 'var(--lg-blue-soft)' : 'transparent',
-                    color: selected ? 'var(--lg-blue)' : 'var(--lg-text-primary)'
-                  }}
-                >
-                  <Robot size={13} className="shrink-0 mt-0.5" aria-hidden="true" />
-                  <div className="min-w-0 flex-1">
-                    <div className="font-medium truncate">{preset.name}</div>
-                    <div className="truncate" style={{ color: 'var(--lg-text-muted)' }}>
-                      {preset.description}
-                    </div>
-                  </div>
-                </button>
-              )
-            })}
-          </div>
-        )}
-
         {/* Unified "+" Action Popover */}
         {plusMenuMounted && (
           <div
@@ -1406,23 +1141,6 @@ export const Composer: React.FC = () => {
               </span>
             </button>
 
-            {agentPresets.length > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  setPlusMenuOpen(false)
-                  setPersonaPopoverOpen(true)
-                }}
-                className="ea-focus lg-interactive w-full text-left px-2.5 py-2 rounded-lg flex items-center justify-between gap-2 cursor-pointer hover:bg-zinc-100"
-                style={{ color: 'var(--lg-text-primary)' }}
-              >
-                <span className="flex items-center gap-2 min-w-0">
-                  <Robot size={14} style={{ color: 'var(--lg-text-secondary)' }} aria-hidden="true" />
-                  <span className="truncate">助手角色 · {activePreset?.name ?? '全能助手'}</span>
-                </span>
-              </button>
-            )}
-
             <div
               className="mt-1 pt-1.5 px-2.5 pb-1 border-t flex items-center justify-between text-[11px]"
               style={{ borderColor: 'var(--lg-border-hairline)', color: 'var(--lg-text-muted)' }}
@@ -1450,35 +1168,6 @@ export const Composer: React.FC = () => {
             style={{ color: 'var(--lg-blue)' }}
           >
             <span className="font-medium">{toastNotice ?? compactNotice}</span>
-          </div>
-        )}
-
-        {voiceError && (
-          <div
-            className="lg-capsule lg-toast-enter mb-2 px-3 py-1.5 rounded-lg text-xs flex items-center justify-between gap-2"
-            style={{ background: 'var(--lg-danger-soft)', color: 'var(--lg-danger)' }}
-          >
-            <span className="truncate">{voiceError}</span>
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  setVoiceError(null)
-                  setSettingsOpen(true, 'voice')
-                }}
-                className="font-medium underline cursor-pointer"
-              >
-                去设置语音
-              </button>
-              <button
-                type="button"
-                onClick={() => setVoiceError(null)}
-                className="cursor-pointer opacity-75 hover:opacity-100"
-                aria-label="关闭语音提示"
-              >
-                <X size={12} aria-hidden="true" />
-              </button>
-            </div>
           </div>
         )}
 
@@ -1560,6 +1249,7 @@ export const Composer: React.FC = () => {
 
           <textarea
             ref={textareaRef}
+            data-composer-input="true"
             rows={2}
             value={text}
             onChange={(e) => handleTextChange(e.target.value, e.target.selectionStart)}
@@ -1779,36 +1469,8 @@ export const Composer: React.FC = () => {
                 </button>
               )}
 
-              {/* Action Trio: Voice, Enhance, Send/Stop */}
+              {/* Action Duo: Enhance, Send/Stop */}
               <div className="flex items-center gap-1 shrink-0">
-                {/* Voice Input Button */}
-                <button
-                  type="button"
-                  disabled={transcribingVoice || isBusy}
-                  onClick={() => void handleToggleVoice()}
-                  className="ea-focus lg-interactive h-7 px-1.5 rounded-lg flex items-center justify-center gap-1 text-xs cursor-pointer hover:bg-zinc-100 disabled:opacity-40 whitespace-nowrap"
-                  style={{
-                    background: recordingVoice ? 'var(--lg-blue-soft)' : 'transparent',
-                    color: recordingVoice ? 'var(--lg-blue)' : 'var(--lg-text-secondary)'
-                  }}
-                  aria-label={recordingVoice ? '停止录音' : '语音输入'}
-                  title={recordingVoice ? '点击停止并识别语音' : '语音输入'}
-                >
-                  {recordingVoice ? (
-                    <>
-                      <span className="w-2 h-2 rounded-full lg-pulse-dot" style={{ background: 'var(--lg-blue)' }} />
-                      <span className="ea-tabular">
-                        {String(Math.floor(recordingSec / 60)).padStart(2, '0')}:
-                        {String(recordingSec % 60).padStart(2, '0')}
-                      </span>
-                    </>
-                  ) : transcribingVoice ? (
-                    <span className="text-[11px]">转写中</span>
-                  ) : (
-                    <Microphone size={15} aria-hidden="true" />
-                  )}
-                </button>
-
                 {/* Prompt Enhance Magic Wand */}
                 <button
                   type="button"

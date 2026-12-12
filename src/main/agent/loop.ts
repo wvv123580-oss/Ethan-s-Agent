@@ -86,6 +86,15 @@ export class AgentLoop {
   getLastPrefixMetrics(sessionId: string): PromptPrefixMetrics | undefined {
     return this.lastPrefixMetricsBySession.get(sessionId)
   }
+
+  /** Releases all in-memory prefix caches and persisted telemetry/audit artifacts for a deleted session. */
+  purgeSessionState(sessionId: string): void {
+    this.lastCanonicalPrefixBySession.delete(sessionId)
+    this.lastPrefixMetricsBySession.delete(sessionId)
+    this.renamedByToolSessions.delete(sessionId)
+    this.auditLog?.purgeSession(sessionId)
+    this.telemetryStore?.purgeSession(sessionId)
+  }
   private delegatedCommands=new Map<string,Promise<unknown>>()
 
   async executeDelegatedCommand(command:string,ctx:import('../../shared/types/tool').ToolExecutionContext) {

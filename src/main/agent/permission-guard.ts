@@ -8,24 +8,27 @@ export interface PathResolution {
   isInsideWorkspace: boolean
 }
 
-function realpathOrParent(targetPath: string): string {
+function realpathOrNearestAncestor(targetPath: string): string {
   const abs = path.resolve(targetPath)
-  if (fs.existsSync(abs)) {
-    try {
-      return fs.realpathSync(abs)
-    } catch {
+  const missingSegments: string[] = []
+  let probe = abs
+
+  for (;;) {
+    if (fs.existsSync(probe)) {
+      try {
+        const realBase = fs.realpathSync(probe)
+        return missingSegments.length > 0 ? path.join(realBase, ...missingSegments) : realBase
+      } catch {
+        return abs
+      }
+    }
+    const parent = path.dirname(probe)
+    if (parent === probe) {
       return abs
     }
+    missingSegments.unshift(path.basename(probe))
+    probe = parent
   }
-  const parent = path.dirname(abs)
-  if (parent !== abs && fs.existsSync(parent)) {
-    try {
-      return path.join(fs.realpathSync(parent), path.basename(abs))
-    } catch {
-      return abs
-    }
-  }
-  return abs
 }
 
 export function resolveWorkspacePath(
@@ -35,13 +38,13 @@ export function resolveWorkspacePath(
   const candidate = workspaceRoot
     ? path.resolve(workspaceRoot, targetPath)
     : path.resolve(targetPath)
-  const resolvedPath = realpathOrParent(candidate)
+  const resolvedPath = realpathOrNearestAncestor(candidate)
 
   if (!workspaceRoot) {
     return { resolvedPath, isInsideWorkspace: false }
   }
 
-  const resolvedRoot = realpathOrParent(workspaceRoot)
+  const resolvedRoot = realpathOrNearestAncestor(workspaceRoot)
   const normRoot = process.platform === 'win32' ? resolvedRoot.toLowerCase() : resolvedRoot
   const normTarget = process.platform === 'win32' ? resolvedPath.toLowerCase() : resolvedPath
 

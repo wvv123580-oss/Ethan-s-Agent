@@ -29,7 +29,16 @@ export function candidateTools(root: string, allowed: string[], resolve: (name: 
                 throw new Error('修改超出范围'); const file = await resolve(String(args.path)); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, args.content, 'utf8'); return { output: '已修改候选文件；请在最终 JSON 补丁中返回完整内容' }; } },
         { definition: { name: 'check_candidate_syntax', riskLevel: 'read', description: '只解析允许的 JavaScript 文件语法，不运行项目脚本。完整测试需在主面板确认。', parameters: schema({ path: { type: 'string', description: '允许的 .js/.mjs/.cjs 路径' } }, ['path']) }, execute: async (args) => { const name = String(args.path); if (!allowed.includes(name) || !/\.(?:c|m)?js$/.test(name))
                 throw new Error('仅支持允许的 JavaScript 文件'); const file = await resolve(name); try {
-                const result = await exec('node', ['--check', file], { cwd: root, signal, windowsHide: true, timeout: 15000, maxBuffer: 32000, env: { ...process.env, NODE_OPTIONS: '' } });
+                const isElectron = Boolean(process.versions.electron);
+                const runtimeBin = isElectron ? process.execPath : 'node';
+                const result = await exec(runtimeBin, ['--check', file], {
+                    cwd: root,
+                    signal,
+                    windowsHide: true,
+                    timeout: 15000,
+                    maxBuffer: 32000,
+                    env: { ...process.env, NODE_OPTIONS: '', ...(isElectron ? { ELECTRON_RUN_AS_NODE: '1' } : {}) }
+                });
                 return { output: result.stdout || '语法检查通过' };
             }
             catch (e) {

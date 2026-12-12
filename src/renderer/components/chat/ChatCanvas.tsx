@@ -34,6 +34,7 @@ import { CodeBlock } from './CodeBlock'
 import { Composer } from './Composer'
 import { ExecutionTimeline, type TimelineToolEntry } from './ExecutionTimeline'
 import { GoogleErrorCard } from './GoogleErrorCard'
+import { InlineActionStrip } from './InlineActionStrip'
 import { QuestionGuideCard } from './QuestionGuideCard'
 import { StreamingMarkdown } from './StreamingMarkdown'
 import { TurnRollbackBar } from './TurnRollbackBar'
@@ -846,7 +847,10 @@ export const ChatCanvas: React.FC = () => {
                         {res?.isError ? '失败' : '完成'}
                       </span>
                     </div>
-                    <div className="p-2.5 space-y-1.5 ea-mono text-[11px] bg-white">
+                    <div
+                      className="p-2.5 space-y-1.5 ea-mono text-[11px]"
+                      style={{ background: 'var(--lg-content-surface)' }}
+                    >
                       <div style={{ color: 'var(--lg-text-muted)' }}>
                         入参：{JSON.stringify(tc.input)}
                       </div>
@@ -915,8 +919,11 @@ export const ChatCanvas: React.FC = () => {
       {/* Collapsible Externalized Task Progress Strip */}
       {!isEmpty && taskPlan.length > 0 && (
         <div
-          className="shrink-0 px-5 sm:px-8 py-2 border-b bg-zinc-50/60"
-          style={{ borderColor: 'var(--lg-border-hairline)' }}
+          className="shrink-0 px-5 sm:px-8 py-2 border-b"
+          style={{
+            background: 'var(--lg-content-subtle)',
+            borderColor: 'var(--lg-border-hairline)'
+          }}
         >
           <button
             type="button"
@@ -937,7 +944,10 @@ export const ChatCanvas: React.FC = () => {
               )}
             </div>
             <div className="flex items-center gap-2 shrink-0">
-              <div className="w-20 h-1.5 rounded-full bg-zinc-200 overflow-hidden">
+              <div
+                className="w-20 h-1.5 rounded-full overflow-hidden"
+                style={{ background: 'var(--lg-border-hairline)' }}
+              >
                 <div
                   className="h-full rounded-full transition-all duration-300"
                   style={{
@@ -1452,6 +1462,8 @@ export const ChatCanvas: React.FC = () => {
           }}
         />
       )}
+
+      <InlineActionStrip />
 
       <Composer key={[activeSession?.id, activeWorkspaceId, activeSession?.engineType].join(':')} />
     </section>

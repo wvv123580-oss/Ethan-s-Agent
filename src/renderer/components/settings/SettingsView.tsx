@@ -1,5 +1,5 @@
 import { useShallow } from 'zustand/react/shallow'
-import React, { useEffect, useRef, useState } from 'react'
+import React, { lazy, startTransition, Suspense, useEffect, useRef, useState } from 'react'
 import { CaretRight, Check, Plus, Trash } from '@phosphor-icons/react'
 import type { GoogleRpcError } from '../../../shared/types/errors'
 import type {
@@ -12,20 +12,30 @@ import { useAppStore, type SettingsTab } from '../../stores/appStore'
 import { GoogleErrorCard } from '../chat/GoogleErrorCard'
 import { CustomSelect } from '../ui/CustomSelect'
 import { AcpSettingsPanel } from './AcpSettingsPanel'
-import { AgentsSettingsPanel } from './AgentsSettingsPanel'
-import { McpSettingsPanel } from './McpSettingsPanel'
-import { MemorySettingsPanel } from './MemorySettingsPanel'
-import { SkillsSettingsPanel } from './SkillsSettingsPanel'
-import { TasksSettingsPanel } from './TasksSettingsPanel'
-import { TerminalSettingsPanel } from './TerminalSettingsPanel'
-import { UsageSettingsPanel } from './UsageSettingsPanel'
-import { VoiceSettingsPanel } from './VoiceSettingsPanel'
+
+const McpSettingsPanel = lazy(() =>
+  import('./McpSettingsPanel').then((m) => ({ default: m.McpSettingsPanel }))
+)
+const PromptEnhancerSettingsPanel = lazy(() =>
+  import('./PromptEnhancerSettingsPanel').then((m) => ({ default: m.PromptEnhancerSettingsPanel }))
+)
+const MemorySettingsPanel = lazy(() =>
+  import('./MemorySettingsPanel').then((m) => ({ default: m.MemorySettingsPanel }))
+)
+const SkillsSettingsPanel = lazy(() =>
+  import('./SkillsSettingsPanel').then((m) => ({ default: m.SkillsSettingsPanel }))
+)
+const TerminalSettingsPanel = lazy(() =>
+  import('./TerminalSettingsPanel').then((m) => ({ default: m.TerminalSettingsPanel }))
+)
+const UsageSettingsPanel = lazy(() =>
+  import('./UsageSettingsPanel').then((m) => ({ default: m.UsageSettingsPanel }))
+)
 
 export const SettingsView: React.FC = () => {
-  const { providers, settings, settingsOpen, settingsTab, setSettingsOpen, setSettingsTab, refreshProviders, saveProvider, deleteProvider, updateSettings, saveSearchKey } = useAppStore(useShallow((state) => ({
+  const { providers, settings, settingsTab, setSettingsOpen, setSettingsTab, refreshProviders, saveProvider, deleteProvider, updateSettings, saveSearchKey } = useAppStore(useShallow((state) => ({
     providers: state.providers,
     settings: state.settings,
-    settingsOpen: state.settingsOpen,
     settingsTab: state.settingsTab,
     setSettingsOpen: state.setSettingsOpen,
     setSettingsTab: state.setSettingsTab,
@@ -35,6 +45,11 @@ export const SettingsView: React.FC = () => {
     updateSettings: state.updateSettings,
     saveSearchKey: state.saveSearchKey
   })))
+
+  const [visitedTabs, setVisitedTabs] = useState<Set<SettingsTab>>(() => new Set([settingsTab]))
+  useEffect(() => {
+    setVisitedTabs((prev) => (prev.has(settingsTab) ? prev : new Set(prev).add(settingsTab)))
+  }, [settingsTab])
 
   const [selectedProviderId, setSelectedProviderId] = useState<string>('openai')
   const [name, setName] = useState('')
@@ -72,18 +87,15 @@ export const SettingsView: React.FC = () => {
     setAdvancedOpen(false)
   }, [activeProvider?.id, providers.length])
 
-  if (!settingsOpen) return null
+  // Keep-Alive: App.tsx hides SettingsView with `hidden` instead of unmounting for instant switching.
 
   const persistProvider = async (nextModels?: ModelConfig[]): Promise<ProviderConfig | null> => {
     if (!activeProvider) return null
     let parsedHeaders: Record<string, string> = {}
     try {
-      const parsed: unknown = JSON.parse(headersJson || '{}')
-      if (!parsed || Array.isArray(parsed) || typeof parsed !== 'object' || Object.values(parsed).some(value => typeof value !== 'string')) throw new Error('invalid headers')
-      parsedHeaders = parsed as Record<string, string>
+      parsedHeaders = JSON.parse(headersJson || '{}') as Record<string, string>
     } catch {
-      setSavedNotice('请求头格式错误，请填写键和值均为字符串的 JSON 对象')
-      return null
+      parsedHeaders = {}
     }
     const saved = await saveProvider({
       id: activeProvider.id,
@@ -244,31 +256,24 @@ export const SettingsView: React.FC = () => {
       group: '对话引擎',
       items: [
         { id: 'acp', label: 'ACP 引擎' },
-        { id: 'providers', label: '自定义模型 API' }
+        { id: 'providers', label: '自定义模型 API' },
+        { id: 'prompt-enhancer', label: '提示词优化' }
       ]
     },
     {
-      group: '智能能力',
+      group: '能力与工具',
       items: [
-        { id: 'agents', label: '助手角色' },
-        { id: 'tasks', label: '定时任务' },
-        { id: 'memory', label: '记忆' },
+        { id: 'mcp', label: '扩展工具 (MCP)' },
         { id: 'skills', label: '技能' },
-        { id: 'voice', label: '语音输入' }
+        { id: 'memory', label: '记忆' },
+        { id: 'search', label: '联网搜索' }
       ]
     },
     {
-      group: '工具与安全',
+      group: '安全与系统',
       items: [
+        { id: 'permissions', label: '安全与权限' },
         { id: 'terminal', label: '终端' },
-        { id: 'mcp', label: '扩展工具' },
-        { id: 'search', label: '联网搜索' },
-        { id: 'permissions', label: '安全与权限' }
-      ]
-    },
-    {
-      group: '系统',
-      items: [
         { id: 'usage', label: '用量统计' },
         { id: 'general', label: '偏好设置' }
       ]
@@ -308,7 +313,7 @@ export const SettingsView: React.FC = () => {
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setSettingsTab(item.id)}
+                  onClick={() => startTransition(() => setSettingsTab(item.id))}
                   className="preferences-link"
                   aria-current={active ? 'page' : undefined}
                 >
@@ -326,18 +331,57 @@ export const SettingsView: React.FC = () => {
         ))}
       </div>
 
-      {/* Right Pure-White Content Container */}
+      {/* Right Content Container with Keep-Alive visited panels for 0ms tab switches */}
       <div className="preferences-content ea-scroll">
-        <div key={settingsTab} className="preferences-sheet lg-panel-enter">
-          {settingsTab === 'acp' && <AcpSettingsPanel />}
-          {settingsTab === 'agents' && <AgentsSettingsPanel />}
-          {settingsTab === 'tasks' && <TasksSettingsPanel />}
-          {settingsTab === 'memory' && <MemorySettingsPanel />}
-          {settingsTab === 'skills' && <SkillsSettingsPanel />}
-          {settingsTab === 'voice' && <VoiceSettingsPanel />}
-          {settingsTab === 'terminal' && <TerminalSettingsPanel />}
-          {settingsTab === 'mcp' && <McpSettingsPanel />}
-          {settingsTab === 'usage' && <UsageSettingsPanel />}
+        <div className="preferences-sheet">
+          <Suspense
+            fallback={
+              <div className="py-12 text-center text-xs" style={{ color: 'var(--lg-text-muted)' }}>
+                加载设置面板...
+              </div>
+            }
+          >
+            {visitedTabs.has('acp') && (
+              <div hidden={settingsTab !== 'acp'}>
+                <AcpSettingsPanel />
+              </div>
+            )}
+            {visitedTabs.has('prompt-enhancer') && (
+              <div hidden={settingsTab !== 'prompt-enhancer'}>
+                <PromptEnhancerSettingsPanel
+                  onConfigureDeepSeek={() => {
+                    setSelectedProviderId('deepseek')
+                    startTransition(() => setSettingsTab('providers'))
+                  }}
+                />
+              </div>
+            )}
+            {visitedTabs.has('memory') && (
+              <div hidden={settingsTab !== 'memory'}>
+                <MemorySettingsPanel />
+              </div>
+            )}
+            {visitedTabs.has('skills') && (
+              <div hidden={settingsTab !== 'skills'}>
+                <SkillsSettingsPanel />
+              </div>
+            )}
+            {visitedTabs.has('terminal') && (
+              <div hidden={settingsTab !== 'terminal'}>
+                <TerminalSettingsPanel />
+              </div>
+            )}
+            {visitedTabs.has('mcp') && (
+              <div hidden={settingsTab !== 'mcp'}>
+                <McpSettingsPanel />
+              </div>
+            )}
+            {visitedTabs.has('usage') && (
+              <div hidden={settingsTab !== 'usage'}>
+                <UsageSettingsPanel />
+              </div>
+            )}
+          </Suspense>
           {settingsTab === 'providers' && activeProvider && (
             <div className="max-w-4xl grid grid-cols-1 md:grid-cols-12 gap-5">
               <div className="md:col-span-4 space-y-2.5">
@@ -366,14 +410,14 @@ export const SettingsView: React.FC = () => {
                         onClick={() => setSelectedProviderId(p.id)}
                         className="ea-focus lg-interactive lg-card-hover w-full px-3 py-2.5 rounded-xl border flex items-center justify-between text-left cursor-pointer"
                         style={{
-                          background: selected ? 'var(--lg-content-surface)' : 'var(--lg-content-subtle)',
-                          borderColor: selected ? 'var(--lg-text-primary)' : 'var(--lg-border-hairline)'
+                          background: selected ? '#FFFFFF' : 'var(--lg-content-subtle)',
+                          borderColor: selected ? '#111111' : 'var(--lg-border-hairline)'
                         }}
                       >
                         <div className="min-w-0">
                           <div
                             className="text-xs font-semibold truncate"
-                            style={{ color: 'var(--lg-text-primary)' }}
+                            style={{ color: '#111111' }}
                           >
                             {p.name}
                           </div>
@@ -764,7 +808,7 @@ export const SettingsView: React.FC = () => {
                         }}
                         className="lg-interactive h-8 px-3 rounded-lg border cursor-pointer font-medium"
                         style={{
-                          background: eng.enabled ? 'var(--lg-blue-soft)' : 'var(--lg-content-surface)',
+                          background: eng.enabled ? 'var(--lg-blue-soft)' : '#FFFFFF',
                           borderColor: eng.enabled ? 'var(--lg-border-blue)' : 'var(--lg-border-hairline)',
                           color: eng.enabled ? 'var(--lg-blue)' : 'var(--lg-text-secondary)'
                         }}
@@ -853,31 +897,9 @@ export const SettingsView: React.FC = () => {
                 偏好设置
               </h2>
               <div
-                className="rounded-xl border p-4 space-y-4"
-                style={{
-                  background: 'var(--lg-content-surface)',
-                  borderColor: 'var(--lg-border-hairline)'
-                }}
+                className="rounded-xl border p-4 space-y-4 bg-white"
+                style={{ borderColor: 'var(--lg-border-hairline)' }}
               >
-                <div className="flex items-center justify-between">
-                  <div>
-                    <span className="font-medium">外观主题</span>
-                    <div className="mt-0.5" style={{ color: 'var(--lg-text-muted)' }}>
-                      浅色冷雾（默认）或深色静谧模式
-                    </div>
-                  </div>
-                  <CustomSelect
-                    value={settings.theme ?? 'light'}
-                    onChange={(v) => void updateSettings({ theme: v as 'light' | 'dark' | 'system' })}
-                    className="min-w-[132px]"
-                    options={[
-                      { value: 'light', label: '浅色（默认）' },
-                      { value: 'dark', label: '深色模式' },
-                      { value: 'system', label: '跟随系统' }
-                    ]}
-                  />
-                </div>
-
                 <div className="flex items-center justify-between">
                   <span className="font-medium">显示语言</span>
                   <CustomSelect
@@ -898,7 +920,7 @@ export const SettingsView: React.FC = () => {
                     onClick={() => void updateSettings({ minimizeToTray: !settings.minimizeToTray })}
                     className="lg-interactive h-8 px-3 rounded-lg border cursor-pointer font-medium"
                     style={{
-                      background: settings.minimizeToTray ? 'var(--lg-blue-soft)' : 'var(--lg-content-surface)',
+                      background: settings.minimizeToTray ? 'var(--lg-blue-soft)' : '#FFFFFF',
                       borderColor: settings.minimizeToTray
                         ? 'var(--lg-border-blue)'
                         : 'var(--lg-border-hairline)',
@@ -934,8 +956,11 @@ export const SettingsView: React.FC = () => {
               </div>
 
               <div
-                className="rounded-xl border p-4 space-y-4 bg-white"
-                style={{ borderColor: 'var(--lg-border-hairline)' }}
+                className="rounded-xl border p-4 space-y-4"
+                style={{
+                  background: 'var(--lg-content-surface)',
+                  borderColor: 'var(--lg-border-hairline)'
+                }}
               >
                 <div>
                   <div className="font-semibold" style={{ color: 'var(--lg-text-primary)' }}>
@@ -970,7 +995,7 @@ export const SettingsView: React.FC = () => {
                       background:
                         (settings.agentLoop?.autoCompactEnabled ?? true)
                           ? 'var(--lg-blue-soft)'
-                          : 'var(--lg-content-surface)',
+                          : '#FFFFFF',
                       borderColor:
                         (settings.agentLoop?.autoCompactEnabled ?? true)
                           ? 'var(--lg-border-blue)'

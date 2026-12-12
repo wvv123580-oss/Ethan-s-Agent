@@ -23,6 +23,7 @@ export type PrimaryView = 'dashboard' | 'sessions' | 'projects'
 export type SettingsTab =
   | 'acp'
   | 'providers'
+  | 'prompt-enhancer'
   | 'agents'
   | 'tasks'
   | 'memory'
@@ -142,14 +143,19 @@ export interface AppStoreState {
   settingsTab: SettingsTab
   openSystemTabs: SettingsTab[]
   cmdkOpen: boolean
+  pendingJumpMessageId: string | null
+  workspaceChangeRevision: number
 
   // Actions
   bootstrap: () => Promise<void>
   handleStreamEvent: (event: AgentStreamEvent) => void
+  handleCommandOutput: (event: WorkspaceCommandOutputEvent) => void
   bindFolderToActiveSession: () => Promise<void>
   setActiveSessionWorkspace: (workspaceId: string) => Promise<void>
   unbindActiveSessionWorkspace: () => Promise<void>
   selectSession: (sessionId: string) => Promise<void>
+  jumpToSessionMessage: (sessionId: string, messageId: string) => Promise<void>
+  clearPendingJumpMessage: () => void
   closeSessionTab: (sessionId: string) => void
   createNewSession: (
     engineType?: SessionEngineType,
@@ -241,7 +247,6 @@ export interface AppStoreState {
   refreshWorkspaceFiles: () => Promise<void>
   runQuickCommand: (command: string) => Promise<void>
   stopQuickCommand: (runId: string) => Promise<void>
-  handleCommandOutput: (event: WorkspaceCommandOutputEvent) => void
   fetchWebPreview: (url: string) => Promise<{ ok: boolean; error?: string }>
   removeWebPreview: (id: string) => void
   showToast: (message: string, durationMs?: number) => void
@@ -251,9 +256,4 @@ export interface AppStoreState {
   queueComposerFileRef: (relPath: string | null) => void
   queueComposerText: (text: string | null) => void
   clearError: () => void
-  pendingJumpMessageId: string | null
-  clearPendingJumpMessage: () => void
-  jumpToSessionMessage: (sessionId: string, messageId: string) => Promise<void>
-  workspaceChangeRevision: number
 }
-

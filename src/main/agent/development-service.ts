@@ -18,6 +18,7 @@ export class DevelopmentService {
     commandExecutor?: (command:string,ctx:ToolExecutionContext)=>Promise<import('../../shared/types/tool').ToolExecutionResult>;
     private jobs = new Map<string, DevelopmentJob>();
     private active = new Map<string, AbortController>();
+    private applying = new Set<string>();
     private loaded: Promise<void>;
     private writes = new Map<string, Promise<void>>();
     constructor(private dataDir: string, private store: AppStore, private snapshots: SnapshotManager, private review: ReviewModel, private projectRules?: (root: string) => string) {
@@ -219,53 +220,73 @@ export class DevelopmentService {
     }
     async apply(sessionId: string, id: string): Promise<DevelopmentJob> {
         await this.loaded;
-        const job = this.jobs.get(id);
-        if (!job || job.sessionId !== sessionId || job.status !== 'ready' || job.conflicts.length)
-            throw new Error('任务尚未就绪或存在冲突');
-        if (this.active.size)
-            throw new Error('请先等待开发验证任务完成');
-        const current = this.store.getSession(sessionId), workspace = current && this.store.getWorkspace(current.workspaceId);
-        if (!workspace?.rootPath || await fs.realpath(workspace.rootPath) !== job.root)
-            throw new Error('会话工作区已改变');
-        if (current && ['streaming', 'executing_tools', 'awaiting_approval'].includes(current.status))
-            throw new Error('请等待当前会话执行结束后应用变更');
-        const targets = [] as {
-            file: string;
-            patch: DevelopmentJob['patches'][number];
-        }[];
-        for (const patch of job.patches) {
-            const file = await this.resolve(job.root, patch.path);
-            if (await this.read(file) !== patch.before)
-                throw new Error('源文件已改变，请重新生成：' + patch.path);
-            targets.push({ file, patch });
-        }
-        const written = [] as typeof targets;
+        if (this.applying.size > 0)
+            throw new Error('已有补丁正在应用，请稍候完成');
+        this.applying.add(id);
         try {
-            for (const target of targets) {
-                await fs.mkdir(path.dirname(target.file),{recursive:true});
-                this.snapshots.captureBeforeChange({ sessionId, turnId: id, filePath: target.file, workspaceRoot: job.root, newContent: target.patch.after });
-                await fs.writeFile(target.file, target.patch.after, 'utf8');
-                written.push(target);
+            const job = this.jobs.get(id);
+            if (!job || job.sessionId !== sessionId || job.status !== 'ready' || job.conflicts.length)
+                throw new Error('任务尚未就绪或存在冲突');
+            if (this.active.size)
+                throw new Error('请先等待开发验证任务完成');
+            const current = this.store.getSession(sessionId), workspace = current && this.store.getWorkspace(current.workspaceId);
+            if (!workspace?.rootPath || await fs.realpath(workspace.rootPath) !== job.root)
+                throw new Error('会话工作区已改变');
+            if (current && ['streaming', 'executing_tools', 'awaiting_approval'].includes(current.status))
+                throw new Error('请等待当前会话执行结束后应用变更');
+            const targets = [] as {
+                file: string;
+                patch: DevelopmentJob['patches'][number];
+            }[];
+            for (const patch of job.patches) {
+                const file = await this.resolve(job.root, patch.path);
+                if (await this.read(file) !== patch.before)
+                    throw new Error('源文件已改变，请重新生成：' + patch.path);
+                targets.push({ file, patch });
             }
-            job.status = 'applied';
-            await this.save(job);
-        }
-        catch (error) {
-            for (const { file, patch } of written.reverse()) {
-                if (patch.before === null)
-                    await fs.unlink(file);
-                else
-                    await fs.writeFile(file, patch.before, 'utf8');
+            const written = [] as typeof targets;
+            try {
+                for (const target of targets) {
+                    await fs.mkdir(path.dirname(target.file),{recursive:true});
+                    this.snapshots.captureBeforeChange({ sessionId, turnId: id, filePath: target.file, workspaceRoot: job.root, newContent: target.patch.after });
+                    // Record target BEFORE writing so any partial/truncated write failure is also rolled back
+                    written.push(target);
+                    await fs.writeFile(target.file, target.patch.after, 'utf8');
+                }
+                job.status = 'applied';
+                await this.save(job);
             }
-            for (const snap of this.store.listTurnSnapshots(sessionId, id))
-                if (!snap.undone)
-                    this.store.markSnapshotUndone(snap.id);
-            throw error;
+            catch (error) {
+                for (const { file, patch } of written.reverse()) {
+                    try {
+                        if (patch.before === null)
+                            await fs.unlink(file).catch(() => {});
+                        else
+                            await fs.writeFile(file, patch.before, 'utf8');
+                    } catch {
+                        // Best-effort restore of remaining files
+                    }
+                }
+                for (const snap of this.store.listTurnSnapshots(sessionId, id))
+                    if (!snap.undone)
+                        this.store.markSnapshotUndone(snap.id);
+                throw error;
+            }
+            return job;
+        } finally {
+            this.applying.delete(id);
         }
-        return job;
     }
     cancel(id: string): void { this.active.get(id)?.abort(); }
     cancelSession(sessionId:string):void { for(const job of this.jobs.values())if(job.sessionId===sessionId)this.cancel(job.id); }
+    async purgeSession(sessionId: string): Promise<void> {
+        await this.loaded;
+        this.cancelSession(sessionId);
+        const toRemove = [...this.jobs.values()].filter(j => j.sessionId === sessionId);
+        for (const job of toRemove) {
+            await this.remove(sessionId, job.id).catch(() => {});
+        }
+    }
     async rollback(sessionId: string, id: string): Promise<void> {
         await this.loaded;
         const job = this.jobs.get(id);

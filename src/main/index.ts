@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { app, BrowserWindow, dialog, Menu, nativeImage, shell, Tray } from 'electron'
+import { app, BrowserWindow, dialog, Menu, nativeImage, nativeTheme, shell, Tray } from 'electron'
 import { IPC_CHANNELS } from '../shared/ipc-channels'
 import type { AgentStreamEvent } from '../shared/types/agent'
 import { registerIpcHandlers } from './ipc/register'
@@ -76,10 +76,14 @@ function createTrayIcon(): Electron.NativeImage {
   return nativeImage.createFromBitmap(buf, { width: size, height: size })
 }
 
+function resolveWindowBackground(theme?: 'light' | 'dark' | 'system'): string {
+  const isDark = theme === 'dark' || (theme === 'system' && nativeTheme.shouldUseDarkColors)
+  return isDark ? '#1E1D1B' : '#FAF9F5'
+}
+
 function createWindow(store: AppStore): BrowserWindow {
   const windowIcon = resolveIconPath(process.platform === 'win32' ? 'icon.ico' : 'icon.png')
-  const theme = store.getSettings().theme
-  const backgroundColor = theme === 'dark' ? '#0D1320' : '#E5ECF6'
+  const backgroundColor = resolveWindowBackground(store.getSettings().theme)
   const win = new BrowserWindow({
     width: 1320,
     height: 840,
@@ -211,8 +215,11 @@ if(ownsAppLock)app.whenReady().then(() => {
     tray = null
   }
 
-  // Defer non-critical background services until after the window & first IPC batch are scheduled
-  setImmediate(() => {
+  // Defer non-critical background services until after the first window paint to keep cold startup snappy
+  let backgroundStarted = false
+  const startBackgroundServices = (): void => {
+    if (backgroundStarted || isQuitting) return
+    backgroundStarted = true
     scheduleRunner.start()
     void mcpManager.connectAutoStartServers()
     void acpManager.checkCli().then((st) => {
@@ -225,7 +232,11 @@ if(ownsAppLock)app.whenReady().then(() => {
         void codexAcpManager.connect(null)
       }
     })
+  }
+  mainWindow.once('ready-to-show', () => {
+    setTimeout(startBackgroundServices, 160)
   })
+  setTimeout(startBackgroundServices, 1200)
 
   app.on('before-quit', () => {
     isQuitting = true

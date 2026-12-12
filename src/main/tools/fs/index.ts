@@ -183,8 +183,31 @@ export function createFsTools(
 
         const occurrences = normalizedOrig.split(normalizedOld).length - 1
         if (occurrences === 0) {
+          const hint = (() => {
+            const needleLines = normalizedOld
+              .split('\n')
+              .map((l) => l.trim())
+              .filter((l) => l.length >= 4)
+            if (needleLines.length === 0) return ''
+            const anchor = needleLines[0]
+            const fileLines = normalizedOrig.split('\n')
+            let bestIdx = fileLines.findIndex((l) => l.includes(anchor))
+            if (bestIdx < 0) {
+              const token = anchor.split(/\s+/).find((t) => t.length >= 6)
+              if (token) bestIdx = fileLines.findIndex((l) => l.includes(token))
+            }
+            if (bestIdx < 0) return ''
+            const start = Math.max(0, bestIdx - 4)
+            const end = Math.min(fileLines.length, bestIdx + 5)
+            const snippet = fileLines
+              .slice(start, end)
+              .map((line, i) => `${start + i + 1}: ${line}`)
+              .join('\n')
+              .slice(0, 600)
+            return `\n\n最接近的代码上下文（第 ${start + 1}-${end} 行）：\n${snippet}`
+          })()
           return {
-            output: `未在 ${resolvedPath} 中找到精确匹配的 old_string，请先用 read_file 核对上下文与缩进。`,
+            output: `未在 ${resolvedPath} 中找到精确匹配的 old_string，请核对上下文与缩进。${hint}`,
             isError: true
           }
         }
