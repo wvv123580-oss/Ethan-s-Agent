@@ -142,6 +142,10 @@ export const Composer: React.FC = () => {
   const [plusMenuMounted, setPlusMenuMounted] = useState(false)
   const [enhancingPrompt, setEnhancingPrompt] = useState(false)
   const [enhanceUndoByDraft, setEnhanceUndoByDraft] = useState<Record<string, string[]>>({})
+  const [queuedSteerByDraft, setQueuedSteerByDraft] = useState<
+    Record<string, { text: string; files: string[]; images: ImageContentBlock[]; skills: string[] } | null>
+  >({})
+  const prevBusyRef = useRef(false)
   const activeEnhanceRef = useRef<{
     requestId: string
     draftId: string
@@ -431,8 +435,25 @@ export const Composer: React.FC = () => {
     }
   }, [draftId, text, enhancingPrompt, enhanceUndoByDraft])
 
+  const queuedSteer = queuedSteerByDraft[draftId] ?? null
+
+  // Auto-dispatch queued steer follow-up as soon as the active run completes cleanly
+  useEffect(() => {
+    const wasBusy = prevBusyRef.current
+    prevBusyRef.current = isBusy
+    if (wasBusy && !isBusy && queuedSteer && agentStatus === 'idle') {
+      const pending = queuedSteer
+      setQueuedSteerByDraft((prev) => ({ ...prev, [draftId]: null }))
+      void sendMessage(pending.text, {
+        files: pending.files,
+        images: pending.images,
+        skills: pending.skills
+      })
+    }
+  }, [isBusy, agentStatus, queuedSteer, draftId, sendMessage])
+
   const handleSend = async (): Promise<void> => {
-    if (isBusy || compacting || enhancingPrompt) return
+    if (compacting || enhancingPrompt) return
     if (
       !text.trim() &&
       attachedFiles.length === 0 &&
@@ -446,6 +467,23 @@ export const Composer: React.FC = () => {
     const submittedUndo = enhanceUndoByDraft[draftId] ?? []
     setAtPopoverOpen(false)
     setSlashPopoverOpen(false)
+
+    // Steer Queue: when Agent is mid-run, queue the follow-up message to auto-send right after this turn
+    if (isBusy) {
+      setQueuedSteerByDraft((prev) => ({
+        ...prev,
+        [draftId]: {
+          text: payloadText,
+          files: [...attachedFiles],
+          images: [...attachedImages],
+          skills: [...attachedSkillIds]
+        }
+      }))
+      clearSubmittedDraft(draftId, submitted)
+      resetEnhanceUndo(draftId)
+      showToast('已加入插话队列，当前轮次完成后自动发送', 2200)
+      return
+    }
 
     // Optimistically clear composer & reset undo so slash commands and normal sends feel instant;
     // restore if send is rejected before dispatch.
@@ -1267,6 +1305,68 @@ export const Composer: React.FC = () => {
           </div>
         )}
 
+        {queuedSteer && (
+          <div
+            className="lg-capsule lg-chip-enter mb-2 px-3 py-2 rounded-xl text-xs flex items-center justify-between gap-2.5"
+            style={{
+              background: 'var(--lg-content-subtle)',
+              borderColor: 'var(--lg-border-blue)'
+            }}
+          >
+            <div className="min-w-0 flex-1 flex items-center gap-2">
+              <span
+                className="px-1.5 py-0.5 rounded-md text-[10.5px] font-semibold shrink-0"
+                style={{ background: 'var(--lg-blue-soft)', color: 'var(--lg-blue)' }}
+              >
+                排队待发
+              </span>
+              <span className="truncate" style={{ color: 'var(--lg-text-primary)' }}>
+                {queuedSteer.text}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  const pending = queuedSteer
+                  setQueuedSteerByDraft((prev) => ({ ...prev, [draftId]: null }))
+                  void abortActiveRun().then(() => {
+                    setTimeout(() => {
+                      void sendMessage(pending.text, {
+                        files: pending.files,
+                        images: pending.images,
+                        skills: pending.skills
+                      })
+                    }, 180)
+                  })
+                }}
+                className="ea-focus h-6 px-2 rounded-md text-[11px] font-medium cursor-pointer"
+                style={{ background: 'var(--lg-blue)', color: '#FFFFFF' }}
+                title="中止当前执行并立刻发送此插话"
+              >
+                立即插队
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const pending = queuedSteer
+                  setQueuedSteerByDraft((prev) => ({ ...prev, [draftId]: null }))
+                  updateDraft(draftId, (d) => ({
+                    ...d,
+                    text: d.text.trim() ? d.text : pending.text
+                  }))
+                }}
+                className="ea-focus p-1 rounded hover:bg-black/5 cursor-pointer"
+                style={{ color: 'var(--lg-text-muted)' }}
+                title="撤回排队并放回输入框"
+                aria-label="撤回排队"
+              >
+                <X size={12} />
+              </button>
+            </div>
+          </div>
+        )}
+
         {(compactNotice || toastNotice) && (
           <div
             className="lg-capsule lg-toast-enter mb-2 px-3 py-1.5 rounded-lg text-xs flex items-center justify-between"
@@ -1408,13 +1508,24 @@ export const Composer: React.FC = () => {
                 }
               }
 
+              if (e.key === 'Tab' && e.shiftKey) {
+                e.preventDefault()
+                void cyclePermissionMode().then(() => {
+                  const nextMode = useAppStore.getState().activeSession?.permissionMode
+                  const label =
+                    nextMode === 'auto' ? '自动执行' : nextMode === 'ask' ? '每次确认' : '操作前询问'
+                  showToast(`已切换权限模式：${label} (Shift+Tab)`, 1600)
+                })
+                return
+              }
+
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault()
                 if (slashPopoverOpen && text.trim() === '/') return
                 void handleSend()
               }
             }}
-            placeholder="输入消息…"
+            placeholder={isBusy ? '执行中可继续输入，按 Enter 排队插话…' : '输入消息…（Shift+Tab 切换执行/确认模式）'}
             aria-label="消息内容"
             className="w-full bg-transparent resize-none text-sm focus:outline-none leading-relaxed px-0.5 ea-no-scrollbar overflow-y-auto"
             style={{ color: 'var(--lg-text-primary)', minHeight: '48px', maxHeight: '260px' }}

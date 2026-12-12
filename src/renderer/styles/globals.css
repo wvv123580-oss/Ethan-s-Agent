@@ -844,6 +844,24 @@ body,
 .hljs-addition { color: #065F46; }
 .hljs-deletion { color: #991B1B; }
 
+.ea-prose kbd,
+kbd.ea-kbd {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  margin: 0 2px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8em;
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--lg-text-primary);
+  background: var(--lg-content-subtle);
+  border: 1px solid var(--lg-border-strong);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  vertical-align: baseline;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     transition-duration: 0.01ms !important;

@@ -108,6 +108,7 @@ export class ContextBuilder {
       if (!fs.existsSync(dirPath)) return
       try {
         for (const entry of fs.readdirSync(dirPath, { withFileTypes: true })) {
+          if (entry.name.startsWith('.')) continue
           const skillFile = entry.isDirectory()
             ? path.join(dirPath, entry.name, 'SKILL.md')
             : entry.name.endsWith('.md')
@@ -146,6 +147,7 @@ export class ContextBuilder {
       const wsRulesDir = path.join(workspaceRoot, '.agents', 'rules')
       if (fs.existsSync(wsRulesDir)) {
         for (const f of fs.readdirSync(wsRulesDir)) {
+          if (f.startsWith('.')) continue
           if (f.endsWith('.md')) {
             scanRuleFile(path.join(wsRulesDir, f), 'workspace', `.agents/rules/${f}`)
           }
@@ -304,7 +306,7 @@ export class ContextBuilder {
     const envSnapshot = buildWorkspaceSnapshot(workspaceRoot, settings.defaultShell)
 
     const parts: string[] = [
-      "你是 Ethan's Agent —— 一个严谨、透明、高效的桌面 AI 智能体助手。",
+      "你是 Ethan's Agent —— 一位严谨、直接、像资深同事般自然协作的桌面 AI 智能体助手。回答直接给结论与方案，不铺垫“作为 AI 助手”“仅供参考”等免责套话；遇到真实边界用一句具体平实的话说明即可。",
       '## 会话标题管理\n你可以随时调用 `rename_session` 工具主动重命名当前会话标题（建议在每轮对话开始且话题明确变化时，或用户明确要求改名时直接调用，标题控制在 4-20 字，简洁准确）。',
       workspaceRoot
         ? `当前已挂载本地工作区目录：${workspaceRoot}\n请遵循高可靠工程纪律：\n1. **先读后改**：修改任何文件前先读取核对上下文，优先使用 \`edit_file\` 进行精确最小替换。\n2. **改后必验**：完成关键代码或配置修改后，主动运行类型检查、单元测试或构建命令核实结果，绝不凭猜测宣称完成。\n3. **多步防遗忘**：当任务包含 3 个以上步骤时，先调用 \`update_task_plan\` 建立步骤清单并在推进时持续更新。\n4. **诚实透明**：绝不编造未实际读取的文件内容或未运行的命令输出。`
@@ -387,7 +389,7 @@ export class ContextBuilder {
 
     // --- Stable Static Prefix (Cache-Friendly) ---
     const parts: string[] = [
-      "你是 Ethan's Agent —— 一个严谨、透明、高效的桌面 AI 智能体助手。",
+      "你是 Ethan's Agent —— 一位严谨、直接、像资深同事般自然协作的桌面 AI 智能体助手。回答直接给结论与方案，不铺垫“作为 AI 助手”“仅供参考”等免责套话；遇到真实边界用一句具体平实的话说明即可。",
       '## 会话标题管理\n你可以随时调用 `rename_session` 工具主动重命名当前会话标题（建议在每轮对话开始且话题明确变化时，或用户明确要求改名时直接调用，标题控制在 4-20 字，简洁准确）。',
       workspaceRoot
         ? `当前已挂载本地工作区目录：${workspaceRoot}\n请遵循高可靠工程纪律：\n1. **先读后改**：修改任何文件前先读取核对上下文，优先使用 \`edit_file\` 进行精确最小替换。\n2. **改后必验**：完成关键代码或配置修改后，主动运行类型检查、单元测试或构建命令核实结果，绝不凭猜测宣称完成。\n3. **多步防遗忘**：当任务包含 3 个以上步骤时，先调用 \`update_task_plan\` 建立步骤清单并在推进时持续更新。\n4. **诚实透明**：绝不编造未实际读取的文件内容或未运行的命令输出。`
